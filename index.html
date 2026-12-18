@@ -191,7 +191,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.2.0';
+const PAGE_VERSION = '1.2.1';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'Raid Hunter remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -1094,7 +1094,7 @@ function createPanel(modId) {
   panel.addEventListener('input', () => setModDirty(modId, true));
   panel.addEventListener('change', () => setModDirty(modId, true));
   apply.addEventListener('click', () => applyMod(modId));
-  reload.addEventListener('click', () => fillPanel(modId));
+  reload.addEventListener('click', () => { fillPanel(modId); sendCommand('getState'); });
   $('tab-mods').append(panel);
 }
 
@@ -1274,7 +1274,7 @@ $('onBtn').addEventListener('click', () => sendCommand('setAutomation', { enable
 $('offBtn').addEventListener('click', () => sendCommand('setAutomation', { enabled: false }));
 $('refreshBtn').addEventListener('click', () => sendCommand('getState'));
 $('applyBtn').addEventListener('click', () => sendCommand('setSettings', { settings: collectSettings() }));
-$('resetBtn').addEventListener('click', () => { setDirty(false); if (currentState) fillForm(currentState); });
+$('resetBtn').addEventListener('click', () => { setDirty(false); if (currentState) fillForm(currentState); sendCommand('getState'); });
 $('rawBtn').addEventListener('click', () => {
   let parsed;
   try { parsed = JSON.parse($('raw').value); } catch (_) { show($('cmdMsg'), 'Raw JSON is not valid', 'bad'); return; }
