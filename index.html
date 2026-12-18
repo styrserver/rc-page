@@ -62,6 +62,19 @@
   .legend b.h { color: var(--red); } .legend b.m { color: var(--green); } .legend b.l { color: var(--yellow); }
   details > summary { cursor: pointer; color: var(--accent); font-size: 15px; padding: 2px 0; }
 
+  .tabs { display: flex; gap: 6px; margin: 0 0 12px; overflow-x: auto; }
+  .tab { flex: none; padding: 8px 14px; background: #1b1b1b; }
+  .tab.active { background: #2c2c2c; border-color: var(--accent); color: var(--accent); }
+  .field-note { color: var(--dim); font-size: 13px; margin: 2px 0 6px; }
+  .mod-filter { margin: 6px 0; }
+  .mod-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px solid #262626; }
+  .mod-row label { flex: 1; margin: 0; color: #e6e6e6; font-size: 15px; }
+  .mod-row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+  .mod-row select { width: auto; flex: none; padding: 5px 4px; }
+  .mod-bar { display: flex; gap: 8px; align-items: center; margin-top: 12px; position: sticky; bottom: 0; background: #1e1e1e; padding: 8px 0; }
+  .mod-bar button { flex: 1 1 0; }
+  .mod-dirty { flex: 1 1 0; font-size: 13px; color: var(--yellow); }
+  body.mod-tab #applyBar { display: none !important; }
   #applyBar { position: fixed; left: 0; right: 0; bottom: 0; background: #101010; border-top: 1px solid var(--line); padding: 10px 14px; }
   #applyBar .inner { max-width: 680px; margin: 0 auto; display: flex; gap: 8px; align-items: center; }
   #applyBar .inner button { flex: 1 1 0; }
@@ -106,6 +119,9 @@
       <div id="cmdMsg" class="status hidden" style="margin-top:10px"></div>
     </section>
 
+    <div id="tabBar" class="tabs hidden"></div>
+    <div id="tab-mods"></div>
+    <div id="tab-raid">
     <section>
       <h2>Settings</h2>
       <label for="setupMethod">Setup method</label>
@@ -138,6 +154,7 @@
         <div class="row" style="margin-top:8px"><button id="rawBtn">Apply raw JSON</button></div>
       </details>
     </section>
+    </div>
   </div>
 </main>
 
@@ -353,6 +370,7 @@ function ageText(s) {
 }
 
 function renderState(s) {
+  renderConfigs(s);
   const box = $('stateBox');
   if (!s) { show(box, 'No data yet. The PC must have the game open.', 'dim'); return; }
   let headline, cls;
@@ -607,16 +625,19 @@ function collectSettings() {
 /* ---------- commands ---------- */
 function setButtons(busy) {
   ['onBtn', 'offBtn', 'refreshBtn', 'applyBtn', 'rawBtn'].forEach((id) => { $(id).disabled = busy; });
+  document.querySelectorAll('.mod-apply').forEach((b) => { b.disabled = busy; });
 }
 function resolvePending(result) {
   if (!pending) return;
   clearTimeout(pending.timer);
+  const meta = pending.meta;
   pending = null;
   show($('cmdMsg'), (result.ok ? 'Done: ' : 'Refused: ') + result.msg, result.ok ? 'ok' : 'bad');
   setButtons(false);
   if (result.ok && result.msg === 'settings applied') setDirty(false);
+  if (result.ok && meta && meta.mod) setModDirty(meta.mod, false);
 }
-async function sendCommand(cmd, args) {
+async function sendCommand(cmd, args, meta) {
   if (pending) return;
   if (!device()) { show($('cmdMsg'), 'No PC connected. Enter the device name first.', 'bad'); return; }
   const nonce = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -626,6 +647,7 @@ async function sendCommand(cmd, args) {
   show($('cmdMsg'), 'Sent, waiting for the PC...', 'dim');
   pending = {
     nonce,
+    meta,
     timer: setTimeout(() => {
       pending = null;
       setButtons(false);
@@ -639,6 +661,264 @@ async function sendCommand(cmd, args) {
     show($('cmdMsg'), 'Send failed: ' + e.message, 'bad');
   }
 }
+
+/* ---------- other mods: one tab each, drawn from the schema the PC publishes ---------- */
+// state.configsJson = { <modId>: { title, schema: [field...], config: {...} } }. When the PC publishes none
+// (older extension build, or no other mod loaded) none of this shows and the page is just Raid Hunter.
+// Field types: bool, select, number, text, heading, boolmap (items), nummap (items, min, max), json.
+let modConfigs = null;
+let activeTab = 'raid';
+const modSig = {};
+const modDirty = {};
+const MOD_ID = /^[A-Za-z0-9_-]{1,40}$/;
+
+function mk(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  if (props) Object.assign(e, props);
+  kids.forEach((k) => { if (k !== null && k !== undefined) e.append(k); });
+  return e;
+}
+const modPanel = (id) => document.querySelector('#tab-mods .mod-panel[data-mod="' + id + '"]');
+
+function setModDirty(id, on) {
+  modDirty[id] = !!on;
+  const panel = modPanel(id);
+  if (panel) panel.querySelector('.mod-dirty').textContent = on ? 'Unsaved changes' : '';
+}
+
+function selectTab(id) {
+  activeTab = id;
+  $('tab-raid').classList.toggle('hidden', id !== 'raid');
+  document.querySelectorAll('#tab-mods .mod-panel').forEach((p) => p.classList.toggle('hidden', p.dataset.mod !== id));
+  document.querySelectorAll('#tabBar .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === id));
+  document.body.classList.toggle('mod-tab', id !== 'raid');
+}
+
+function buildTabBar(ids) {
+  const bar = $('tabBar');
+  const wanted = ['raid', ...ids].join(',');
+  if (bar.dataset.ids === wanted) return;
+  bar.dataset.ids = wanted;
+  bar.textContent = '';
+  bar.append(mk('button', { className: 'tab', textContent: 'Raid Hunter' }));
+  bar.lastChild.dataset.tab = 'raid';
+  ids.forEach((id) => {
+    const b = mk('button', { className: 'tab', textContent: String(modConfigs[id].title || id).slice(0, 30) });
+    b.dataset.tab = id;
+    bar.append(b);
+  });
+  bar.classList.remove('hidden');
+  if (activeTab !== 'raid' && !ids.includes(activeTab)) activeTab = 'raid';
+}
+
+function fieldBoolMap(field, value) {
+  const wrap = mk('div');
+  const filter = mk('input', { type: 'search', placeholder: 'Filter', autocomplete: 'off', className: 'mod-filter' });
+  const rows = mk('div');
+  let lastGroup = null;
+  (field.items || []).forEach((item) => {
+    if (item.group && item.group !== lastGroup) { rows.append(mk('div', { className: 'region', textContent: item.group })); lastGroup = item.group; }
+    const row = mk('div', { className: 'mod-row' });
+    row.dataset.name = String(item.name || item.id).toLowerCase();
+    const box = mk('input', { type: 'checkbox', checked: !!(value && value[item.id]) });
+    box.dataset.id = item.id;
+    const label = mk('label', { textContent: item.name || item.id });
+    label.addEventListener('click', () => box.click());
+    row.append(box, label);
+    rows.append(row);
+  });
+  filter.addEventListener('input', () => {
+    const q = filter.value.trim().toLowerCase();
+    rows.querySelectorAll('.mod-row').forEach((r) => r.classList.toggle('hidden', !!q && !r.dataset.name.includes(q)));
+  });
+  const all = mk('button', { textContent: 'Select all', className: 'primary' });
+  const none = mk('button', { textContent: 'Select none', className: 'danger' });
+  const setVisible = (on) => {
+    rows.querySelectorAll('.mod-row:not(.hidden) input[type=checkbox]').forEach((b) => { b.checked = on; });
+    wrap.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  all.addEventListener('click', () => setVisible(true));
+  none.addEventListener('click', () => setVisible(false));
+  wrap.append(filter, rows, mk('div', { className: 'row', style: 'margin-top:8px' }, all, none));
+  return wrap;
+}
+
+function fieldNumMap(field, value) {
+  const wrap = mk('div');
+  const rows = mk('div');
+  let lastGroup = null;
+  const min = Number.isInteger(field.min) ? field.min : 0, max = Number.isInteger(field.max) ? field.max : 15;
+  (field.items || []).forEach((item) => {
+    if (item.group && item.group !== lastGroup) { rows.append(mk('div', { className: 'region', textContent: item.group })); lastGroup = item.group; }
+    const row = mk('div', { className: 'mod-row' });
+    const sel = mk('select');
+    for (let n = min; n <= max; n++) sel.append(mk('option', { value: String(n), textContent: String(n) }));
+    sel.value = String(value && value[item.id] !== undefined ? value[item.id] : min);
+    sel.dataset.id = item.id;
+    row.append(mk('label', { textContent: item.name || item.id }), sel);
+    rows.append(row);
+  });
+  wrap.append(rows);
+  return wrap;
+}
+
+function buildField(modId, field, config) {
+  const key = field.key;
+  const box = mk('div');
+  box.dataset.key = key || '';
+  box.dataset.type = field.type;
+  const id = 'f-' + modId + '-' + key;
+  const value = config ? config[key] : undefined;
+  if (field.type === 'bool') {
+    const input = mk('input', { type: 'checkbox', id, checked: !!value });
+    box.className = 'check';
+    box.append(input, mk('label', { htmlFor: id, textContent: field.label || key }));
+  } else if (field.type === 'select') {
+    const options = Array.isArray(field.options) ? field.options.map(String) : [];
+    const current = value === undefined || value === null ? '' : String(value);
+    if (!options.includes(current)) options.push(current);
+    const sel = mk('select', { id });
+    options.forEach((o, i) => {
+      const label = field.optionLabels && field.optionLabels[i] !== undefined && i < field.options.length ? field.optionLabels[i] : o;
+      sel.append(mk('option', { value: o, textContent: label === '' ? '(none)' : label }));
+    });
+    sel.value = current;
+    box.append(mk('label', { htmlFor: id, textContent: field.label || key }), sel);
+  } else if (field.type === 'number' || field.type === 'text') {
+    const input = mk('input', { type: field.type === 'number' ? 'number' : 'text', id, value: value === undefined || value === null ? '' : String(value) });
+    box.append(mk('label', { htmlFor: id, textContent: field.label || key }), input);
+  } else if (field.type === 'boolmap') {
+    box.append(fieldBoolMap(field, value));
+  } else if (field.type === 'nummap') {
+    box.append(fieldNumMap(field, value));
+  } else if (field.type === 'json') {
+    box.append(mk('label', { htmlFor: id, textContent: field.label || key }),
+      mk('textarea', { id, spellcheck: false, value: typeof value === 'string' ? value : JSON.stringify(value ?? {}, null, 1) }));
+  } else {
+    return null;
+  }
+  return box;
+}
+
+function fillPanel(modId) {
+  const panel = modPanel(modId);
+  const mod = modConfigs && modConfigs[modId];
+  if (!panel || !mod) return;
+  const body = panel.querySelector('.mod-body');
+  body.textContent = '';
+  (mod.schema || []).forEach((field) => {
+    if (!field || typeof field !== 'object') return;
+    if (field.type === 'heading') { body.append(mk('div', { className: 'region', textContent: field.label || '' })); return; }
+    if (typeof field.key !== 'string') return;
+    const node = buildField(modId, field, mod.config);
+    if (node) body.append(node);
+  });
+  modSig[modId] = JSON.stringify([mod.schema, mod.config]);
+  setModDirty(modId, false);
+}
+
+function createPanel(modId) {
+  const panel = mk('section', { className: 'mod-panel hidden' });
+  panel.dataset.mod = modId;
+  const apply = mk('button', { className: 'primary mod-apply', textContent: 'Apply to PC' });
+  const reload = mk('button', { textContent: 'Reload' });
+  const msg = mk('div', { className: 'status hidden', style: 'margin-top:10px' });
+  msg.dataset.role = 'msg'; // show() rewrites className, so the box is found by attribute
+  panel.append(
+    mk('h2', { textContent: String(modConfigs[modId].title || modId) }),
+    mk('div', { className: 'mod-body' }),
+    msg,
+    mk('div', { className: 'mod-bar' }, mk('span', { className: 'mod-dirty' }), reload, apply)
+  );
+  panel.addEventListener('input', () => setModDirty(modId, true));
+  panel.addEventListener('change', () => setModDirty(modId, true));
+  apply.addEventListener('click', () => applyMod(modId));
+  reload.addEventListener('click', () => fillPanel(modId));
+  $('tab-mods').append(panel);
+}
+
+function collectPanel(modId) {
+  const panel = modPanel(modId);
+  const mod = modConfigs[modId];
+  const out = {};
+  (mod.schema || []).forEach((field) => {
+    if (!field || typeof field.key !== 'string') return;
+    const box = panel.querySelector('[data-key="' + CSS.escape(field.key) + '"]');
+    if (!box) return;
+    if (field.type === 'bool') out[field.key] = box.querySelector('input').checked;
+    else if (field.type === 'select' || field.type === 'text') out[field.key] = box.querySelector(field.type === 'select' ? 'select' : 'input').value;
+    else if (field.type === 'number') out[field.key] = Number(box.querySelector('input').value);
+    else if (field.type === 'json') out[field.key] = box.querySelector('textarea').value;
+    else if (field.type === 'boolmap') {
+      out[field.key] = {};
+      box.querySelectorAll('input[type=checkbox]').forEach((b) => { out[field.key][b.dataset.id] = b.checked; });
+    } else if (field.type === 'nummap') {
+      out[field.key] = {};
+      box.querySelectorAll('select').forEach((s) => { out[field.key][s.dataset.id] = Number(s.value); });
+    }
+  });
+  return out;
+}
+
+function modMessage(modId, text, cls) {
+  const panel = modPanel(modId);
+  if (!panel) return;
+  show(panel.querySelector('[data-role="msg"]'), text, cls);
+}
+
+function applyMod(modId) {
+  const mod = modConfigs && modConfigs[modId];
+  if (!mod) return;
+  const config = collectPanel(modId);
+  for (const field of mod.schema || []) {
+    if (field && field.type === 'json' && typeof config[field.key] === 'string') {
+      try { JSON.parse(config[field.key]); } catch (_) { modMessage(modId, (field.label || field.key) + ': not valid JSON', 'bad'); return; }
+    }
+  }
+  if (JSON.stringify(config).length > 55000) { modMessage(modId, 'Config too large to send', 'bad'); return; }
+  modMessage(modId, 'Sending...', 'dim');
+  sendCommand('setConfig', { mod: modId, config }, { mod: modId });
+}
+
+// Mirror the command result into the open tab, so it is not only shown above the tabs.
+new MutationObserver(() => {
+  if (activeTab === 'raid') return;
+  const panel = modPanel(activeTab);
+  const src = $('cmdMsg');
+  if (!panel || src.classList.contains('hidden')) return;
+  show(panel.querySelector('[data-role="msg"]'), src.textContent, /\bok\b/.test(src.className) ? 'ok' : /\bbad\b/.test(src.className) ? 'bad' : 'dim');
+}).observe($('cmdMsg'), { childList: true, characterData: true, subtree: true, attributes: true });
+
+function renderConfigs(s) {
+  let parsed = s && s.configsJson ? parseJson(s.configsJson, null) : null;
+  const ids = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? Object.keys(parsed).filter((id) => MOD_ID.test(id) && parsed[id] && Array.isArray(parsed[id].schema)) : [];
+  if (!ids.length) {
+    modConfigs = null;
+    $('tabBar').classList.add('hidden');
+    $('tabBar').dataset.ids = '';
+    $('tab-mods').textContent = '';
+    Object.keys(modSig).forEach((k) => { delete modSig[k]; delete modDirty[k]; });
+    selectTab('raid');
+    return;
+  }
+  modConfigs = parsed;
+  buildTabBar(ids);
+  document.querySelectorAll('#tab-mods .mod-panel').forEach((p) => { if (!ids.includes(p.dataset.mod)) p.remove(); });
+  ids.forEach((id) => {
+    const sig = JSON.stringify([parsed[id].schema, parsed[id].config]);
+    if (!modPanel(id)) { createPanel(id); fillPanel(id); }
+    else if (sig !== modSig[id]) {
+      if (!modDirty[id]) fillPanel(id);
+      else modMessage(id, 'The PC changed this config. Press Reload to see it (your edits are kept until then).', 'warn');
+    }
+  });
+  selectTab(activeTab);
+}
+$('tabBar').addEventListener('click', (e) => {
+  const tab = e.target.closest && e.target.closest('.tab');
+  if (tab) selectTab(tab.dataset.tab);
+});
 
 /* ---------- session ---------- */
 function showApp(on) {
