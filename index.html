@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; font-src https://bestiaryarena.com; connect-src 'self' https://vip-list-messages-default-rtdb.europe-west1.firebasedatabase.app https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Raid Hunter remote</title>
 <link rel="icon" type="image/png" href="icon-32.png">
 <link rel="apple-touch-icon" href="icon-128.png">
@@ -235,7 +236,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.3.0';
+const PAGE_VERSION = '1.4.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'Raid Hunter remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -250,10 +251,26 @@ function device() {
   const v = localStorage.getItem(K_DEVICE);
   return v && /^[A-Za-z0-9_-]{1,40}$/.test(v) ? v : '';
 }
+// Phone clock vs server clock (the PC stamps presence/state with server time and checks commands against its own
+// clock, which is in sync with the server). Measured by writing a server timestamp: the reply holds the real value.
+let clockSkew = 0, skewAt = 0;
+const nowMs = () => Date.now() + clockSkew;
+async function syncClock() {
+  try {
+    const t0 = Date.now();
+    const server = await db('PUT', '', { '.sv': 'timestamp' }, '__clock');
+    const t1 = Date.now();
+    if (typeof server === 'number') {
+      const off = server - (t0 + t1) / 2;
+      clockSkew = Math.abs(off) < 60000 ? 0 : Math.round(off); // ignore small drift and round-trip noise
+      skewAt = t1;
+    }
+  } catch (e) { if (e.permanent) throw e; }
+}
 const PRESENCE_STALE_MS = 3 * 60 * 1000; // the PC refreshes its presence every minute
 let lastPresence = null;
 function presenceOnline(p) {
-  return !!(p && p.id && typeof p.at === 'number' && Date.now() - p.at < PRESENCE_STALE_MS);
+  return !!(p && p.id && typeof p.at === 'number' && nowMs() - p.at < PRESENCE_STALE_MS);
 }
 function show(el, text, cls) {
   el.textContent = text;
@@ -336,6 +353,7 @@ async function streamLoop() {
       }
       if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
       denied = 0; connectedAt = Date.now(); connected = true;
+      if (Date.now() - skewAt > 300000) await syncClock();
       show($('conn'), 'Connected to "' + device() + '"', 'ok');
       armIdle(ctrl);
       fetchNode();
@@ -405,6 +423,7 @@ function pcGone(message) {
 
 // Is a PC connected under this name right now?
 async function probeDevice(dev) {
+  await syncClock();
   const node = (await db('GET', '', undefined, dev)) || {};
   return presenceOnline(node.presence) || (!node.presence && !!node.state);
 }
@@ -426,7 +445,7 @@ function setupOptionsOf(s) {
 /* ---------- rendering ---------- */
 function ageText(s) {
   if (!s.updatedAt) return '';
-  const age = Math.round((Date.now() - s.updatedAt) / 1000);
+  const age = Math.max(0, Math.round((nowMs() - s.updatedAt) / 1000));
   return 'PC last reported ' + (age < 90 ? age + 's' : Math.round(age / 60) + ' min') + ' ago';
 }
 
@@ -455,7 +474,7 @@ const liveOf = (s) => {
 };
 function timeLeft(ms) {
   if (!ms) return '';
-  const mins = Math.round((ms - Date.now()) / 60000);
+  const mins = Math.round((ms - nowMs()) / 60000);
   if (mins <= 0) return 'ending';
   return mins >= 120 ? Math.round(mins / 60) + ' h left' : mins + ' min left';
 }
@@ -700,9 +719,10 @@ async function sendCommand(cmd, args, meta) {
   if (pending) return;
   if (!device()) { show($('cmdMsg'), 'No PC connected. Enter the device name first.', 'bad'); return; }
   const nonce = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  const command = { cmd, nonce, ts: Date.now() };
+  const command = { cmd, nonce, ts: nowMs() };
   if (args !== undefined) command.args = JSON.stringify(args);
   setButtons(true);
+  if (Date.now() - skewAt > 300000) { await syncClock(); command.ts = nowMs(); }
   show($('cmdMsg'), 'Sent, waiting for the PC...', 'dim');
   pending = {
     nonce,
