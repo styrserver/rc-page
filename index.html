@@ -46,6 +46,7 @@
   .raid-top input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
   .raid-name { flex: 1; font-size: 15px; cursor: pointer; }
   .badge { font-size: 11px; padding: 1px 6px; border: 1px solid var(--red); color: var(--red); background: rgba(255,107,107,.18); border-radius: 3px; flex: none; }
+  .live { font-size: 11px; padding: 1px 6px; border: 1px solid var(--green); color: var(--green); background: rgba(74,222,128,.15); border-radius: 3px; flex: none; }
   .custom { font-size: 11px; padding: 1px 6px; border: 1px solid var(--accent); color: var(--accent); border-radius: 3px; flex: none; }
   .raid-ctl { display: flex; gap: 8px; margin: 6px 0 0 30px; }
   .raid-ctl select { padding: 6px 4px; font-size: 13px; font-weight: 600; width: auto; flex: 1 1 0; min-width: 0; }
@@ -96,6 +97,7 @@
     <section>
       <h2>Status</h2>
       <div id="stateBox" class="status dim">No data yet. The PC must have the game open.</div>
+      <div id="liveBox" class="status dim hidden" style="margin-top:8px"></div>
       <div class="row" style="margin-top:10px">
         <button id="onBtn" class="primary">Automation on</button>
         <button id="offBtn" class="danger">Automation off</button>
@@ -314,6 +316,35 @@ function renderState(s) {
   const lines = [headline, age === null ? '' : 'PC last reported ' + (age < 90 ? age + 's' : Math.round(age / 60) + ' min') + ' ago'].filter(Boolean);
   show(box, lines.join('\n'), cls);
   if (!formDirty) fillForm(s);
+  renderLive(s);
+}
+
+const liveOf = (s) => {
+  const list = parseJson(s && s.liveJson, []);
+  return Array.isArray(list) ? list.filter((x) => x && typeof x.n === 'string') : [];
+};
+function timeLeft(ms) {
+  if (!ms) return '';
+  const mins = Math.round((ms - Date.now()) / 60000);
+  if (mins <= 0) return 'ending';
+  return mins >= 120 ? Math.round(mins / 60) + ' h left' : mins + ' min left';
+}
+// Live raids box + LIVE tag on each row. Safe to call while the form has unsaved edits.
+function renderLive(s) {
+  const box = $('liveBox');
+  if (!s || !s.liveJson) { box.classList.add('hidden'); return; }
+  const live = liveOf(s);
+  const enabled = new Set(settingsOf(s).enabledRaidMaps || []);
+  const lines = live.length
+    ? ['Live raids now (' + live.length + '):'].concat(live.map((r) =>
+        '\u2022 ' + r.n + (r.x ? ' \u2013 ' + timeLeft(r.x) : '') + (enabled.has(r.n) ? ' \u2013 enabled' : ' \u2013 not enabled')))
+    : ['No raids live right now'];
+  box.className = 'status ' + (live.length ? 'ok' : 'dim');
+  box.textContent = lines.join('\n');
+  const names = new Set(live.map((r) => r.n));
+  document.querySelectorAll('#raidList .raid').forEach((row) => {
+    row.querySelector('.live').classList.toggle('hidden', !names.has(row.dataset.raid));
+  });
 }
 
 function setDirty(on) {
@@ -397,6 +428,8 @@ function buildRaidRow(c, st, on, setups) {
   name.addEventListener('click', () => { cb.checked = !cb.checked; setDirty(true); });
   top.append(cb, name);
   if (c.e) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'Event'; top.appendChild(b); }
+  const live = document.createElement('span'); live.className = 'live hidden'; live.textContent = 'LIVE';
+  top.appendChild(live);
   const custom = document.createElement('span'); custom.className = 'custom js-custom'; custom.textContent = 'Custom';
   top.appendChild(custom);
 
@@ -597,6 +630,7 @@ setInterval(() => {
     const first = box.textContent.split('\n')[0];
     if (age !== null) box.textContent = first + '\nPC last reported ' + (age < 90 ? age + 's' : Math.round(age / 60) + ' min') + ' ago';
     formDirty = keep;
+    renderLive(s);
   }
 }, 15000);
 
