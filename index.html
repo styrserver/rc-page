@@ -245,13 +245,15 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.5.3';
+const PAGE_VERSION = '1.5.4';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
 let streamAbort = null, idleTimer = null, running = false, connected = false;
 let currentState = null;
 let pending = null; // { nonce, timer }
+// False until the PC answered a getState on this connection: the page never writes settings it has not just read.
+let synced = false;
 let formDirty = false;
 let lastFormSig = '';
 let knownRaids = new Set();
@@ -382,6 +384,7 @@ async function streamLoop() {
       show($('conn'), 'Connected to "' + device() + '"', 'ok');
       armIdle(ctrl);
       fetchNode();
+      if (!synced) sendCommand('getState');
       const reader = res.body.getReader(), dec = new TextDecoder();
       let buf = '';
       while (running) {
@@ -420,7 +423,7 @@ function onNodeEvent(block) {
   if (path === '/command' || path.startsWith('/command/')) return;
   fetchNode();
 }
-function startStream() { stopStream(); running = true; streamLoop(); }
+function startStream() { stopStream(); synced = false; running = true; streamLoop(); }
 
 // One read of the device node: { presence, state, command }.
 async function fetchNode() {
@@ -447,6 +450,7 @@ function pcGone(message) {
   localStorage.removeItem(K_DEVICE);
   lastPresence = null;
   currentState = null;
+  synced = false;
   if (pending) { clearTimeout(pending.timer); pending = null; setButtons(false); }
   $('device').value = '';
   setDirty(false);
@@ -738,13 +742,15 @@ function collectSettings() {
 
 /* ---------- commands ---------- */
 function setButtons(busy) {
-  ['onBtn', 'offBtn', 'refreshBtn', 'applyBtn'].forEach((id) => { $(id).disabled = busy; });
-  document.querySelectorAll('.mod-apply').forEach((b) => { b.disabled = busy; });
+  ['onBtn', 'offBtn', 'refreshBtn'].forEach((id) => { $(id).disabled = busy; });
+  $('applyBtn').disabled = busy || !synced;
+  document.querySelectorAll('.mod-apply').forEach((b) => { b.disabled = busy || !synced; });
 }
 function resolvePending(result) {
   if (!pending) return;
   clearTimeout(pending.timer);
   const meta = pending.meta;
+  if (pending.cmd === 'getState' && result.ok) synced = true;
   pending = null;
   show($('cmdMsg'), (result.ok ? 'Done: ' : 'Refused: ') + result.msg, result.ok ? 'ok' : 'bad');
   setButtons(false);
@@ -755,6 +761,7 @@ async function sendCommand(cmd, args, meta) {
   if (pending) return;
   if (!device()) { show($('cmdMsg'), 'No PC connected. Enter the device name first.', 'bad'); return; }
   const nonce = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  if (!synced && cmd !== 'getState') { show($('cmdMsg'), 'Waiting for the PC settings. Press Refresh.', 'bad'); return; }
   const command = { cmd, nonce, ts: nowMs() };
   if (args !== undefined) command.args = JSON.stringify(args);
   setButtons(true);
@@ -762,6 +769,7 @@ async function sendCommand(cmd, args, meta) {
   show($('cmdMsg'), 'Sent, waiting for the PC...', 'dim');
   pending = {
     nonce,
+    cmd,
     meta,
     timer: setTimeout(() => {
       pending = null;
@@ -1187,7 +1195,7 @@ function fillPanel(modId) {
 function createPanel(modId) {
   const panel = mk('section', { className: 'mod-panel hidden' });
   panel.dataset.mod = modId;
-  const apply = mk('button', { className: 'primary mod-apply', textContent: 'Apply to PC' });
+  const apply = mk('button', { className: 'primary mod-apply', textContent: 'Apply to PC', disabled: !synced || !!pending });
   const reload = mk('button', { textContent: 'Reload' });
   const msg = mk('div', { className: 'status hidden', style: 'margin-top:10px' });
   msg.dataset.role = 'msg'; // show() rewrites className, so the box is found by attribute
