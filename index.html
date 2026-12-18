@@ -161,13 +161,6 @@
       </div>
     </section>
 
-    <section>
-      <details>
-        <summary>Raw settings JSON</summary>
-        <textarea id="raw" spellcheck="false" style="margin-top:8px"></textarea>
-        <div class="row" style="margin-top:8px"><button id="rawBtn">Apply raw JSON</button></div>
-      </details>
-    </section>
     </div>
   </div>
   <footer id="ver" class="dim" style="text-align:center;font-size:12px;margin-top:6px"></footer>
@@ -191,7 +184,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.2.1';
+const PAGE_VERSION = '1.2.2';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'Raid Hunter remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -468,7 +461,6 @@ function refreshRaidListKeepingEdits(s) {
   fillOptions($('setupMethod'), setups, $('setupMethod').value);
   buildRaidList(st, catalogOf(s), setups);
   restoreRows(snap);
-  $('raw').value = JSON.stringify(st, null, 2);
 }
 
 function setDirty(on) {
@@ -494,7 +486,6 @@ function fillForm(s) {
   $('fasterAutoplay').checked = !!st.fasterAutoplay;
   $('enableDragonPlant').checked = !!st.enableDragonPlant;
   buildRaidList(st, catalogOf(s), setups);
-  $('raw').value = JSON.stringify(st, null, 2);
   $('applyBar').classList.remove('hidden');
   lastFormSig = formSig(s);
 }
@@ -641,7 +632,7 @@ function collectSettings() {
 
 /* ---------- commands ---------- */
 function setButtons(busy) {
-  ['onBtn', 'offBtn', 'refreshBtn', 'applyBtn', 'rawBtn'].forEach((id) => { $(id).disabled = busy; });
+  ['onBtn', 'offBtn', 'refreshBtn', 'applyBtn'].forEach((id) => { $(id).disabled = busy; });
   document.querySelectorAll('.mod-apply').forEach((b) => { b.disabled = busy; });
 }
 function resolvePending(result) {
@@ -1070,7 +1061,7 @@ function fillPanel(modId) {
   (mod.schema || []).forEach((field) => {
     if (!field || typeof field !== 'object') return;
     if (field.type === 'heading') { body.append(mk('div', { className: 'region', textContent: field.label || '' })); return; }
-    if (typeof field.key !== 'string') return;
+    if (typeof field.key !== 'string' || field.type === 'json') return;
     const node = buildField(modId, field, mod.config);
     if (node) body.append(node);
   });
@@ -1275,11 +1266,6 @@ $('offBtn').addEventListener('click', () => sendCommand('setAutomation', { enabl
 $('refreshBtn').addEventListener('click', () => sendCommand('getState'));
 $('applyBtn').addEventListener('click', () => sendCommand('setSettings', { settings: collectSettings() }));
 $('resetBtn').addEventListener('click', () => { setDirty(false); if (currentState) fillForm(currentState); sendCommand('getState'); });
-$('rawBtn').addEventListener('click', () => {
-  let parsed;
-  try { parsed = JSON.parse($('raw').value); } catch (_) { show($('cmdMsg'), 'Raw JSON is not valid', 'bad'); return; }
-  sendCommand('setSettings', { settings: parsed });
-});
 $('allBtn').addEventListener('click', () => {
   document.querySelectorAll('#raidList .raid:not(.hidden) .js-on').forEach((cb) => { cb.checked = true; });
   setDirty(true);
