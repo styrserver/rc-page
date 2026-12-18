@@ -168,6 +168,7 @@
     </section>
     </div>
   </div>
+  <footer id="ver" class="dim" style="text-align:center;font-size:12px;margin-top:6px"></footer>
 </main>
 
 <div id="applyBar" class="hidden">
@@ -188,7 +189,9 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
+const PAGE_VERSION = '1.1.0';
 const $ = (id) => document.getElementById(id);
+$('ver').textContent = 'Raid Hunter remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
 let streamAbort = null, idleTimer = null, running = false, connected = false;
 let currentState = null;
