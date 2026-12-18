@@ -236,7 +236,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.4.1';
+const PAGE_VERSION = '1.4.2';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'Raid Hunter remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -1135,6 +1135,10 @@ function fillPanel(modId) {
     if (typeof field.key !== 'string' || field.type === 'json') return;
     const node = buildField(modId, field, mod.config);
     if (node) body.append(node);
+  });
+  // A heading with nothing under it (its fields were hidden, e.g. raw JSON of an older PC build) is dropped.
+  [...body.children].forEach((el) => {
+    if (el.classList.contains('region') && (!el.nextElementSibling || el.nextElementSibling.classList.contains('region'))) el.remove();
   });
   modSig[modId] = JSON.stringify([mod.schema, mod.config]);
   setModDirty(modId, false);
