@@ -74,6 +74,18 @@
   .mod-bar { display: flex; gap: 8px; align-items: center; margin-top: 12px; position: sticky; bottom: 0; background: #1e1e1e; padding: 8px 0; }
   .mod-bar button { flex: 1 1 0; }
   .mod-dirty { flex: 1 1 0; font-size: 13px; color: var(--yellow); }
+  .mod-item.hidden { display: none !important; }
+  .mod-row .mod-count { color: var(--dim); font-size: 13px; }
+  .mod-row select.mod-pair { width: auto; flex: none; padding: 5px 4px; }
+  .mod-gear { padding: 4px 9px; flex: none; color: #8a8f98; background: #1b1b1b; }
+  .mod-gear.set { color: var(--green); border-color: var(--green); }
+  .mod-row.off label { color: #8a8a8a; }
+  .mod-detail { margin: 2px 0 6px 30px; padding: 8px; background: #181818; border: 1px solid #2e2e2e; border-radius: 6px; }
+  .mod-detail .check { margin: 6px 0; }
+  .mod-detail .check label { font-size: 15px; }
+  .mod-detail button { margin-top: 8px; padding: 6px 10px; }
+  .mod-list { border: 1px solid #2e2e2e; border-radius: 6px; padding: 4px 8px; margin: 6px 0; background: #181818; }
+  .mod-list > summary { padding: 6px 0; }
   body.mod-tab #applyBar { display: none !important; }
   #applyBar { position: fixed; left: 0; right: 0; bottom: 0; background: #101010; border-top: 1px solid var(--line); padding: 10px 14px; }
   #applyBar .inner { max-width: 680px; margin: 0 auto; display: flex; gap: 8px; align-items: center; }
@@ -711,36 +723,270 @@ function buildTabBar(ids) {
   if (activeTab !== 'raid' && !ids.includes(activeTab)) activeTab = 'raid';
 }
 
-function fieldBoolMap(field, value) {
+/* detail editor: the small per-item panel (like the right-click menu on the PC) */
+// field: { k, type: select|bool|number|tri, label, options?, optionLabels?, itemOptions?, num?, nullEmpty?, min?, max? }
+// Item can narrow a select with item.o[k] = indexes into field.options (index 0 is always allowed).
+function detailControl(f, item, entryVal, defVal) {
+  const id = 'd-' + Math.random().toString(36).slice(2);
   const wrap = mk('div');
+  let get, raw, set;
+  if (f.type === 'bool') {
+    const input = mk('input', { type: 'checkbox', id, checked: entryVal !== undefined ? !!entryVal : !!defVal });
+    wrap.className = 'check';
+    wrap.append(input, mk('label', { htmlFor: id, textContent: f.label || f.k }));
+    raw = () => input.checked; get = raw; set = (v) => { input.checked = !!v; };
+    return { el: wrap, get, raw, rawDefault: !!defVal, reset: () => { input.checked = !!defVal; } };
+  }
+  let input, rawDefault;
+  if (f.type === 'number') {
+    input = mk('input', { type: 'number', id, inputMode: 'numeric' });
+    if (Number.isFinite(f.min)) input.min = String(f.min);
+    if (Number.isFinite(f.max)) input.max = String(f.max);
+    input.value = String(entryVal !== undefined && entryVal !== null ? entryVal : (defVal ?? ''));
+    rawDefault = String(defVal ?? '');
+    get = () => Number(input.value);
+  } else if (f.type === 'tri') {
+    input = mk('select', { id });
+    [['', 'Default'], ['on', 'On'], ['off', 'Off']].forEach(([v, t]) => input.append(mk('option', { value: v, textContent: t })));
+    input.value = entryVal === true ? 'on' : entryVal === false ? 'off' : '';
+    rawDefault = '';
+    get = () => (input.value === 'on' ? true : input.value === 'off' ? false : undefined);
+  } else {
+    const opts = Array.isArray(f.options) ? f.options.map(String) : [];
+    const allowed = f.itemOptions && item && item.o && Array.isArray(item.o[f.k]) ? new Set([0, ...item.o[f.k]]) : null;
+    const cur = entryVal === undefined || entryVal === null ? String(defVal ?? '') : String(entryVal);
+    input = mk('select', { id });
+    opts.forEach((o, i) => {
+      if (allowed && !allowed.has(i) && o !== cur) return;
+      const label = f.optionLabels && f.optionLabels[i] !== undefined ? f.optionLabels[i] : o;
+      input.append(mk('option', { value: o, textContent: label === '' ? '(default)' : label }));
+    });
+    if (![...input.options].some((o) => o.value === cur)) input.append(mk('option', { value: cur, textContent: cur === '' ? '(default)' : cur }));
+    input.value = cur;
+    rawDefault = String(defVal ?? '');
+    get = () => {
+      const v = input.value;
+      if (f.nullEmpty && v === '') return null;
+      return f.num ? Number(v) : v;
+    };
+  }
+  wrap.append(mk('label', { htmlFor: id, textContent: f.label || f.k }), input);
+  return { el: wrap, get, raw: () => input.value, rawDefault, reset: () => { input.value = rawDefault; if (input.value !== rawDefault && f.type !== 'number') input.value = ''; } };
+}
+
+// detail: { key?, fields: [...], defaults: {...}, full?: bool }. Returns { el, entry(): object|null }.
+// full: an entry holds every field (dropped when all equal the defaults). Otherwise only non-default fields
+// are written on top of the existing entry (keeps keys this editor does not know, e.g. equipmentRules).
+function buildDetail(detail, item, existing, onEntry) {
+  const defaults = detail.defaults || {};
+  const base = existing && typeof existing === 'object' ? existing : null;
+  const ctrls = (detail.fields || []).map((f) => detailControl(f, item, base ? base[f.k] : undefined, defaults[f.k]));
+  const el = mk('div', { className: 'mod-detail' });
+  ctrls.forEach((c) => el.append(c.el));
+  let entry = base;
+  const recompute = () => {
+    const fields = detail.fields || [];
+    const isDef = ctrls.every((c) => c.raw() === c.rawDefault);
+    if (detail.full) entry = isDef ? null : Object.fromEntries(fields.map((f, i) => [f.k, ctrls[i].get()]));
+    else {
+      const out = { ...(base || {}) };
+      fields.forEach((f, i) => {
+        const v = ctrls[i].get();
+        if (ctrls[i].raw() === ctrls[i].rawDefault || v === undefined) delete out[f.k]; else out[f.k] = v;
+      });
+      entry = Object.keys(out).length ? out : null;
+    }
+    onEntry && onEntry(entry);
+  };
+  el.addEventListener('input', recompute);
+  el.addEventListener('change', recompute);
+  if (detail.resettable !== false) {
+    const reset = mk('button', { type: 'button', className: 'danger', textContent: 'Reset' });
+    reset.addEventListener('click', () => { ctrls.forEach((c) => c.reset()); recompute(); el.dispatchEvent(new Event('change', { bubbles: true })); });
+    el.append(reset);
+  }
+  return { el, entry: () => entry, set: () => (detail.full ? !!entry : !!entry && ctrls.some((c) => c.raw() !== c.rawDefault)) };
+}
+
+function parseObj(text) {
+  const v = typeof text === 'string' ? parseJson(text, {}) : text;
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+}
+
+function filterBox(rows) {
   const filter = mk('input', { type: 'search', placeholder: 'Filter', autocomplete: 'off', className: 'mod-filter' });
-  const rows = mk('div');
-  let lastGroup = null;
-  (field.items || []).forEach((item) => {
-    if (item.group && item.group !== lastGroup) { rows.append(mk('div', { className: 'region', textContent: item.group })); lastGroup = item.group; }
-    const row = mk('div', { className: 'mod-row' });
-    row.dataset.name = String(item.name || item.id).toLowerCase();
-    const box = mk('input', { type: 'checkbox', checked: !!(value && value[item.id]) });
-    box.dataset.id = item.id;
-    const label = mk('label', { textContent: item.name || item.id });
-    label.addEventListener('click', () => box.click());
-    row.append(box, label);
-    rows.append(row);
-  });
   filter.addEventListener('input', () => {
     const q = filter.value.trim().toLowerCase();
-    rows.querySelectorAll('.mod-row').forEach((r) => r.classList.toggle('hidden', !!q && !r.dataset.name.includes(q)));
+    rows.querySelectorAll('.mod-item').forEach((r) => r.classList.toggle('hidden', !!q && !r.dataset.name.includes(q)));
   });
-  const all = mk('button', { textContent: 'Select all', className: 'primary' });
-  const none = mk('button', { textContent: 'Select none', className: 'danger' });
+  return filter;
+}
+function allNoneBar(rows, wrap) {
+  const all = mk('button', { type: 'button', textContent: 'Select all', className: 'primary' });
+  const none = mk('button', { type: 'button', textContent: 'Select none', className: 'danger' });
   const setVisible = (on) => {
-    rows.querySelectorAll('.mod-row:not(.hidden) input[type=checkbox]').forEach((b) => { b.checked = on; });
+    rows.querySelectorAll('.mod-item:not(.hidden) .mod-check:not(:disabled)').forEach((b) => { b.checked = on; b.closest('.mod-row').classList.toggle('off', !on); });
     wrap.dispatchEvent(new Event('change', { bubbles: true }));
   };
   all.addEventListener('click', () => setVisible(true));
   none.addEventListener('click', () => setVisible(false));
-  wrap.append(filter, rows, mk('div', { className: 'row', style: 'margin-top:8px' }, all, none));
+  return mk('div', { className: 'row', style: 'margin-top:8px' }, all, none);
+}
+function groupHead(item, state) {
+  if (item.group && item.group !== state.last) { state.last = item.group; return mk('div', { className: 'region', textContent: item.group }); }
+  return null;
+}
+
+// Checklist of items (like the creature list on the PC). Optional: pair = a small number select on the row
+// (e.g. default floor), detail = the gear editor writing an object into another config key.
+function fieldBoolMap(field, value, config) {
+  const wrap = mk('div');
+  const rows = mk('div');
+  const gs = { last: null };
+  const detail = field.detail || null;
+  const pair = field.pair || null;
+  const detailMap = detail ? parseObj(config && config[detail.key]) : null;
+  const pairMap = pair ? parseObj(config && config[pair.key]) : null;
+  const states = new Map();
+  (field.items || []).forEach((item) => {
+    const head = groupHead(item, gs); if (head) rows.append(head);
+    const box = mk('div', { className: 'mod-item' });
+    box.dataset.name = String(item.name || item.id).toLowerCase();
+    const row = mk('div', { className: 'mod-row' });
+    const cb = mk('input', { type: 'checkbox', className: 'mod-check', checked: !!(value && value[item.id]), disabled: !!item.disabled });
+    cb.dataset.id = item.id;
+    const label = mk('label', { textContent: item.name || item.id });
+    if (item.tip) label.title = item.tip;
+    label.addEventListener('click', () => { if (!cb.disabled) cb.click(); });
+    cb.addEventListener('change', () => row.classList.toggle('off', !cb.checked));
+    row.classList.toggle('off', !cb.checked);
+    row.append(cb, label);
+    const st = { cb, pair: null, entry: null };
+    if (pair) {
+      const sel = mk('select', { className: 'mod-pair', title: pair.title || '' });
+      for (let n = pair.min ?? 0; n <= (pair.max ?? 15); n++) sel.append(mk('option', { value: String(n), textContent: (pair.prefix || '') + n }));
+      sel.value = String(pairMap[item.id] !== undefined ? pairMap[item.id] : (pair.min ?? 0));
+      sel.dataset.id = item.id; st.pair = sel; row.append(sel);
+    }
+    box.append(row);
+    if (detail && !item.disabled) {
+      const gear = mk('button', { type: 'button', className: 'mod-gear', textContent: '\u2699', title: detail.title || 'Settings for this item' });
+      const d = buildDetail(detail, item, detailMap[item.id], () => gear.classList.toggle('set', d.set()));
+      d.el.classList.add('hidden');
+      gear.classList.toggle('set', d.set());
+      gear.addEventListener('click', () => d.el.classList.toggle('hidden'));
+      row.append(gear); box.append(d.el); st.detail = d;
+    }
+    states.set(item.id, st);
+    rows.append(box);
+  });
+  wrap.append(filterBox(rows), rows, allNoneBar(rows, wrap));
+  wrap.collect = (out) => {
+    const bools = {}, floors = {}, ov = detail ? { ...detailMap } : null;
+    states.forEach((st, id) => {
+      bools[id] = st.cb.checked;
+      if (st.pair) floors[id] = Number(st.pair.value);
+      if (st.detail) { const e = st.detail.entry(); if (e) ov[id] = e; else delete ov[id]; }
+    });
+    out[field.key] = bools;
+    if (pair) out[pair.key] = floors;
+    if (detail) out[detail.key] = JSON.stringify(ov, null, 1);
+  };
   return wrap;
+}
+
+// One checklist of names. current: array or {name:true}. Names the PC list lacks stay visible.
+function nameChecklist(catalog, current, as) {
+  const have = Array.isArray(current) ? current.map(String) : Object.keys(current || {}).filter((k) => current[k]);
+  const names = [...new Set([...(catalog || []).map(String), ...have])];
+  const set = new Set(have);
+  const wrap = mk('div'), rows = mk('div');
+  names.forEach((name) => {
+    const box = mk('div', { className: 'mod-item' });
+    box.dataset.name = name.toLowerCase();
+    const row = mk('div', { className: 'mod-row' });
+    const cb = mk('input', { type: 'checkbox', className: 'mod-check', checked: set.has(name) });
+    cb.dataset.id = name;
+    const label = mk('label', { textContent: name });
+    label.addEventListener('click', () => cb.click());
+    cb.addEventListener('change', () => row.classList.toggle('off', !cb.checked));
+    row.classList.toggle('off', !cb.checked);
+    row.append(cb, label); box.append(row); rows.append(box);
+  });
+  wrap.append(filterBox(rows), rows, allNoneBar(rows, wrap));
+  wrap.get = () => {
+    const picked = [...rows.querySelectorAll('.mod-check')].filter((b) => b.checked).map((b) => b.dataset.id);
+    return as === 'trueMap' ? Object.fromEntries(picked.map((n) => [n, true])) : picked;
+  };
+  return wrap;
+}
+function fieldNameList(field, config) {
+  const list = nameChecklist(field.catalog, parseObj(config && config[field.key]), field.as);
+  list.collect = (out) => { out[field.key] = JSON.stringify(list.get()); };
+  return list;
+}
+// field.lists = [{ id, label, catalog }], field.catalogs = { <catalog>: [names] }; value = { id: [names] }
+function fieldNameLists(field, config) {
+  const wrap = mk('div');
+  const cur = parseObj(config && config[field.key]);
+  const parts = [];
+  (field.lists || []).forEach((l) => {
+    const list = nameChecklist((field.catalogs || {})[l.catalog], cur[l.id], 'array');
+    const sum = mk('summary', { textContent: l.label || l.id });
+    const count = mk('span', { className: 'mod-count' });
+    sum.append(' ', count);
+    const upd = () => { count.textContent = '(' + list.get().length + ')'; };
+    list.addEventListener('change', upd); upd();
+    wrap.append(mk('details', { className: 'mod-list' }, sum, list));
+    parts.push([l.id, list]);
+  });
+  wrap.collect = (out) => {
+    const o = { ...cur };
+    parts.forEach(([id, list]) => { o[id] = list.get(); });
+    out[field.key] = JSON.stringify(o, null, 1);
+  };
+  return wrap;
+}
+// Entries per name (e.g. keep range): checkbox = has an entry, the editor opens while it is checked.
+function fieldEntryMap(field, config) {
+  const wrap = mk('div'), rows = mk('div');
+  const cur = parseObj(config && config[field.key]);
+  const names = [...new Set([...(field.catalog || []).map(String), ...Object.keys(cur)])];
+  const states = new Map();
+  names.forEach((name) => {
+    const box = mk('div', { className: 'mod-item' });
+    box.dataset.name = name.toLowerCase();
+    const row = mk('div', { className: 'mod-row' });
+    const on = cur[name] !== undefined;
+    const cb = mk('input', { type: 'checkbox', className: 'mod-check', checked: on });
+    cb.dataset.id = name;
+    const label = mk('label', { textContent: name });
+    label.addEventListener('click', () => cb.click());
+    row.classList.toggle('off', !on);
+    row.append(cb, label);
+    // start from the stored entry
+    const start = on && cur[name] && typeof cur[name] === 'object' ? cur[name] : null;
+    const real = buildEntryEditor(field.detail, start);
+    real.el.classList.toggle('hidden', !on);
+    cb.addEventListener('change', () => { row.classList.toggle('off', !cb.checked); real.el.classList.toggle('hidden', !cb.checked); });
+    box.append(row, real.el); rows.append(box);
+    states.set(name, { cb, real });
+  });
+  wrap.append(filterBox(rows), rows, allNoneBar(rows, wrap));
+  wrap.collect = (out) => {
+    const o = {};
+    states.forEach((st, name) => { if (st.cb.checked) o[name] = st.real.values(); });
+    out[field.key] = JSON.stringify(o, null, 1);
+  };
+  return wrap;
+}
+// Plain editor of every field (no default-dropping): the entry exists because its checkbox is checked.
+function buildEntryEditor(detail, start) {
+  const defaults = detail.defaults || {};
+  const ctrls = (detail.fields || []).map((f) => detailControl(f, null, start ? start[f.k] : undefined, defaults[f.k]));
+  const el = mk('div', { className: 'mod-detail' });
+  ctrls.forEach((c) => el.append(c.el));
+  return { el, values: () => Object.fromEntries((detail.fields || []).map((f, i) => [f.k, ctrls[i].get()])) };
 }
 
 function fieldNumMap(field, value) {
@@ -793,7 +1039,12 @@ function buildField(modId, field, config) {
     }
     box.append(mk('label', { htmlFor: id, textContent: field.label || key }), input);
   } else if (field.type === 'boolmap') {
-    box.append(fieldBoolMap(field, value));
+    const part = fieldBoolMap(field, value, config);
+    box.append(part); box.ctl = part;
+  } else if (field.type === 'namelists' || field.type === 'namelist' || field.type === 'entrymap') {
+    const part = field.type === 'namelists' ? fieldNameLists(field, config) : field.type === 'namelist' ? fieldNameList(field, config) : fieldEntryMap(field, config);
+    if (field.label) box.append(mk('div', { className: 'field-note', textContent: field.label }));
+    box.append(part); box.ctl = part;
   } else if (field.type === 'nummap') {
     box.append(fieldNumMap(field, value));
   } else if (field.type === 'json') {
@@ -854,6 +1105,7 @@ function collectPanel(modId) {
     else if (field.type === 'select' || field.type === 'text') out[field.key] = box.querySelector(field.type === 'select' ? 'select' : 'input').value;
     else if (field.type === 'number') out[field.key] = Number(box.querySelector('input').value);
     else if (field.type === 'json') out[field.key] = box.querySelector('textarea').value;
+    else if (box.ctl && box.ctl.collect) box.ctl.collect(out);
     else if (field.type === 'boolmap') {
       out[field.key] = {};
       box.querySelectorAll('input[type=checkbox]').forEach((b) => { out[field.key][b.dataset.id] = b.checked; });
@@ -874,8 +1126,13 @@ function modMessage(modId, text, cls) {
 // A schema field can carry confirm: { text, when?, values? }. It only asks when the value actually changed from what
 // the PC reported: bool -> new value equals `when` (default true); select -> new value is in `values`;
 // anything else (JSON lists and rules) -> any change.
+function canon(v) {
+  if (Array.isArray(v)) return v.map(canon).sort((x, y) => JSON.stringify(x) < JSON.stringify(y) ? -1 : 1);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])]));
+  return v;
+}
 function sameJson(a, b) {
-  try { return JSON.stringify(JSON.parse(a)) === JSON.stringify(JSON.parse(b)); } catch (_) { return a === b; }
+  try { return JSON.stringify(canon(JSON.parse(a))) === JSON.stringify(canon(JSON.parse(b))); } catch (_) { return a === b; }
 }
 function riskyChanges(mod, config) {
   const out = [];
@@ -885,7 +1142,7 @@ function riskyChanges(mod, config) {
     let risky = false;
     if (field.type === 'bool') risky = now !== before && now === (field.confirm.when !== undefined ? field.confirm.when : true);
     else if (field.type === 'select') risky = now !== before && Array.isArray(field.confirm.values) && field.confirm.values.includes(now);
-    else if (field.type === 'json') risky = typeof now === 'string' && !sameJson(String(before === undefined ? '{}' : before), now);
+    else if (['json', 'namelists', 'namelist', 'entrymap'].includes(field.type)) risky = typeof now === 'string' && !sameJson(String(before === undefined ? '{}' : before), now);
     else risky = now !== before;
     if (risky) out.push(String(field.confirm.text || ('Confirm the change to ' + (field.label || field.key) + '.')));
   });
