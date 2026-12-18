@@ -165,6 +165,8 @@ let streamAbort = null, idleTimer = null, running = false;
 let currentState = null;
 let pending = null; // { nonce, timer }
 let formDirty = false;
+let lastFormSig = '';
+let knownRaids = new Set();
 
 function device() {
   const v = localStorage.getItem(K_DEVICE);
@@ -315,7 +317,12 @@ function renderState(s) {
   else { headline = 'Automation off, not raiding'; cls = 'dim'; }
   const lines = [headline, age === null ? '' : 'PC last reported ' + (age < 90 ? age + 's' : Math.round(age / 60) + ' min') + ' ago'].filter(Boolean);
   show(box, lines.join('\n'), cls);
-  if (!formDirty) fillForm(s);
+  const sig = formSig(s);
+  if (!formDirty) {
+    if (sig !== lastFormSig) fillForm(s);
+  } else if (catalogSig(s) !== lastCatalogSig) {
+    refreshRaidListKeepingEdits(s);
+  }
   renderLive(s);
 }
 
@@ -343,8 +350,46 @@ function renderLive(s) {
   box.textContent = lines.join('\n');
   const names = new Set(live.map((r) => r.n));
   document.querySelectorAll('#raidList .raid').forEach((row) => {
-    row.querySelector('.live').classList.toggle('hidden', !names.has(row.dataset.raid));
+    row.querySelector('.live.live-tag').classList.toggle('hidden', !names.has(row.dataset.raid));
   });
+}
+
+let lastCatalogSig = '';
+const formSig = (s) => (s.catalogJson || '') + '|' + (s.settingsJson || '') + '|' + (s.setupOptionsJson || '');
+const catalogSig = (s) => (s.catalogJson || '') + '|' + (s.setupOptionsJson || '');
+
+function snapshotRows() {
+  const snap = {};
+  document.querySelectorAll('#raidList .raid').forEach((row) => {
+    snap[row.dataset.raid] = {
+      on: row.querySelector('.js-on').checked, prio: row.querySelector('.js-prio').value,
+      floor: row.querySelector('.js-floor').value, stam: row.querySelector('.js-stam').value,
+      setup: row.querySelector('.js-setup').value
+    };
+  });
+  return snap;
+}
+function restoreRows(snap) {
+  document.querySelectorAll('#raidList .raid').forEach((row) => {
+    const v = snap[row.dataset.raid];
+    if (!v) return;
+    row.querySelector('.js-on').checked = v.on;
+    row.querySelector('.js-prio').value = v.prio; styleSelect(row.querySelector('.js-prio'));
+    row.querySelector('.js-floor').value = v.floor;
+    row.querySelector('.js-stam').value = v.stam;
+    row.querySelector('.js-setup').value = v.setup;
+    row.dispatchEvent(new Event('input')); // refresh the "Custom" tag
+  });
+}
+// A raid started or ended on the PC while you have unsaved edits: update the list, keep what you typed.
+function refreshRaidListKeepingEdits(s) {
+  const snap = snapshotRows();
+  const st = settingsOf(s);
+  const setups = setupOptionsOf(s);
+  fillOptions($('setupMethod'), setups, $('setupMethod').value);
+  buildRaidList(st, catalogOf(s), setups);
+  restoreRows(snap);
+  $('raw').value = JSON.stringify(st, null, 2);
 }
 
 function setDirty(on) {
@@ -372,6 +417,7 @@ function fillForm(s) {
   buildRaidList(st, catalogOf(s), setups);
   $('raw').value = JSON.stringify(st, null, 2);
   $('applyBar').classList.remove('hidden');
+  lastFormSig = formSig(s);
 }
 
 // Same order idea as the PC: permanent raids first, then events, regions with permanent raids first.
@@ -401,23 +447,26 @@ function styleSelect(sel) {
 function buildRaidList(st, catalog, setups) {
   const list = $('raidList');
   list.textContent = '';
+  lastCatalogSig = (currentState && catalogSig(currentState)) || '';
   if (!catalog.length) {
     // Older PC build without a raid list: fall back to the raids the settings already mention.
     const names = new Set([...(st.enabledRaidMaps || []), ...Object.keys(st.raidPriorities || {}), ...Object.keys(st.raidFloors || {})]);
     names.forEach((n) => catalog.push({ n, r: 'Raids', e: false }));
   }
   $('raidEmpty').classList.toggle('hidden', catalog.length > 0);
+  const previous = knownRaids;
+  knownRaids = new Set(catalog.map((c) => c.n));
   const enabled = new Set(st.enabledRaidMaps || []);
   groupCatalog(catalog).forEach(([region, raids]) => {
     const head = document.createElement('div');
     head.className = 'region'; head.textContent = region; head.dataset.region = region;
     list.appendChild(head);
-    raids.forEach((c) => list.appendChild(buildRaidRow(c, st, enabled.has(c.n), setups)));
+    raids.forEach((c) => list.appendChild(buildRaidRow(c, st, enabled.has(c.n), setups, previous.size > 0 && !previous.has(c.n))));
   });
   applyFilter();
 }
 
-function buildRaidRow(c, st, on, setups) {
+function buildRaidRow(c, st, on, setups, isNew) {
   const row = document.createElement('div');
   row.className = 'raid'; row.dataset.raid = c.n; row.dataset.region = c.r || 'Other';
   const own = (st.raidSettings && st.raidSettings[c.n]) || {};
@@ -428,7 +477,8 @@ function buildRaidRow(c, st, on, setups) {
   name.addEventListener('click', () => { cb.checked = !cb.checked; setDirty(true); });
   top.append(cb, name);
   if (c.e) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'Event'; top.appendChild(b); }
-  const live = document.createElement('span'); live.className = 'live hidden'; live.textContent = 'LIVE';
+  if (isNew) { const n = document.createElement('span'); n.className = 'live'; n.textContent = 'NEW'; top.appendChild(n); }
+  const live = document.createElement('span'); live.className = 'live live-tag hidden'; live.textContent = 'LIVE';
   top.appendChild(live);
   const custom = document.createElement('span'); custom.className = 'custom js-custom'; custom.textContent = 'Custom';
   top.appendChild(custom);
@@ -590,6 +640,7 @@ $('deviceBtn').addEventListener('click', () => {
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(v)) { show($('conn'), 'Device name: letters, digits, - and _ only', 'bad'); return; }
   localStorage.setItem(K_DEVICE, v);
   currentState = null; setDirty(false);
+  lastFormSig = ''; lastCatalogSig = ''; knownRaids = new Set();
   $('raidList').textContent = '';
   renderState(null);
   startStream();
