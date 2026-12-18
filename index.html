@@ -4,17 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Remote</title>
+<title>Raid Hunter remote</title>
+<link rel="icon" type="image/png" href="icon-32.png">
+<link rel="apple-touch-icon" href="icon-128.png">
+<meta name="theme-color" content="#141414">
 <style>
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark;
+    --accent: #ffe066; --red: #ff6b6b; --green: #4ade80; --yellow: #ffd93d;
+    --bg: #141414; --panel: #1e1e1e; --line: #3a3a3a; --dim: #8a8a8a;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #141414; color: #e6e6e6; }
-  main { max-width: 640px; margin: 0 auto; padding: 14px; }
-  h1 { font-size: 18px; margin: 0 0 10px; }
-  h2 { font-size: 15px; margin: 0 0 8px; color: #aaa; font-weight: 600; }
-  section { background: #1e1e1e; border: 1px solid #333; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: var(--bg); color: #e6e6e6; }
+  main { max-width: 680px; margin: 0 auto; padding: 14px 14px 90px; }
+  header { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; }
+  header img { width: 48px; height: 48px; image-rendering: pixelated; flex: none; }
+  h1 { font-size: 20px; margin: 0; color: var(--accent); letter-spacing: .3px; }
+  h2 { font-size: 15px; margin: 0 0 8px; color: var(--accent); font-weight: 600; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
   label { display: block; margin: 8px 0 3px; color: #bbb; font-size: 14px; }
-  input[type=text], input[type=email], input[type=password], select, textarea {
+  input[type=text], input[type=email], input[type=password], input[type=search], select, textarea {
     width: 100%; padding: 9px; background: #111; color: #eee; border: 1px solid #444; border-radius: 6px; font: inherit;
   }
   textarea { min-height: 130px; font: 13px/1.35 ui-monospace, Consolas, monospace; }
@@ -24,19 +33,43 @@
   button:disabled { opacity: .5; cursor: default; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .row > * { flex: 1 1 auto; }
-  .check { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: #e6e6e6; font-size: 16px; }
-  .check input { width: 20px; height: 20px; }
-  .status { padding: 8px 10px; border-radius: 6px; background: #111; border: 1px solid #333; font-size: 14px; min-height: 36px; }
-  .ok { color: #6fdc8c; } .bad { color: #ff8a8a; } .dim { color: #888; }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  td, th { padding: 4px 3px; text-align: left; vertical-align: middle; }
-  td select, td input { padding: 6px; }
-  .hidden { display: none; }
+  .check { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+  .check input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+  .check label { margin: 0; color: #e6e6e6; font-size: 16px; }
+  .status { padding: 8px 10px; border-radius: 6px; background: #111; border: 1px solid #333; font-size: 14px; min-height: 36px; white-space: pre-line; }
+  .ok { color: var(--green); } .warn { color: var(--yellow); } .bad { color: var(--red); } .dim { color: var(--dim); }
+  .hidden { display: none !important; }
+
+  .region { margin: 14px 0 4px; padding-bottom: 3px; border-bottom: 1px solid #555; color: var(--accent); font-size: 14px; }
+  .raid { padding: 6px 0; border-bottom: 1px solid #262626; }
+  .raid-top { display: flex; align-items: center; gap: 10px; }
+  .raid-top input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+  .raid-name { flex: 1; font-size: 15px; cursor: pointer; }
+  .badge { font-size: 11px; padding: 1px 6px; border: 1px solid var(--red); color: var(--red); background: rgba(255,107,107,.18); border-radius: 3px; flex: none; }
+  .custom { font-size: 11px; padding: 1px 6px; border: 1px solid var(--accent); color: var(--accent); border-radius: 3px; flex: none; }
+  .raid-ctl { display: flex; gap: 8px; margin: 6px 0 0 30px; }
+  .raid-ctl select { padding: 6px 4px; font-size: 13px; font-weight: 600; width: auto; flex: 1 1 0; min-width: 0; }
+  .raid-ctl select.js-prio { flex: 1.5 1 0; }
+  .raid-ctl button { padding: 6px 10px; flex: none; }
+  select.p-low { background: rgba(255,211,61,.18); color: var(--yellow); border-color: var(--yellow); }
+  select.p-medium { background: rgba(74,222,128,.18); color: var(--green); border-color: var(--green); }
+  select.p-high { background: rgba(255,107,107,.18); color: var(--red); border-color: var(--red); }
+  select.floor { background: rgba(255,217,61,.14); color: var(--yellow); border-color: var(--yellow); }
+  .more { margin: 6px 0 0 30px; padding: 8px; background: #181818; border: 1px solid #2e2e2e; border-radius: 6px; }
+  .more label { margin-top: 4px; }
+  .legend { font-size: 13px; color: #bbb; line-height: 1.6; margin: 0 0 10px; }
+  .legend b.h { color: var(--red); } .legend b.m { color: var(--green); } .legend b.l { color: var(--yellow); }
+  details > summary { cursor: pointer; color: var(--accent); font-size: 15px; padding: 2px 0; }
+
+  #applyBar { position: fixed; left: 0; right: 0; bottom: 0; background: #101010; border-top: 1px solid var(--line); padding: 10px 14px; }
+  #applyBar .inner { max-width: 680px; margin: 0 auto; display: flex; gap: 8px; align-items: center; }
+  #applyBar .inner button { flex: 1 1 0; }
+  #dirty { flex: 1 1 0; font-size: 13px; color: var(--yellow); }
 </style>
 </head>
 <body>
 <main>
-  <h1>Raid Hunter remote</h1>
+  <header><img src="icon-128.png" alt="" width="48" height="48"><h1>Raid Hunter remote</h1></header>
 
   <section id="loginBox">
     <h2>Sign in</h2>
@@ -73,34 +106,46 @@
 
     <section>
       <h2>Settings</h2>
-      <div class="check"><input id="autoRefillStamina" type="checkbox"><label for="autoRefillStamina" style="margin:0">Auto refill stamina</label></div>
-      <div class="check"><input id="fasterAutoplay" type="checkbox"><label for="fasterAutoplay" style="margin:0">Faster autoplay</label></div>
-      <div class="check"><input id="enableDragonPlant" type="checkbox"><label for="enableDragonPlant" style="margin:0">Dragon plant</label></div>
       <label for="setupMethod">Setup method</label>
-      <input id="setupMethod" type="text" autocomplete="off">
-
-      <label style="margin-top:14px">Raids</label>
-      <table id="raidTable"><thead><tr><th>On</th><th>Raid</th><th>Priority</th><th>Floor</th></tr></thead><tbody></tbody></table>
-      <div class="row" style="margin-top:8px">
-        <input id="newRaid" type="text" placeholder="Add raid by exact name" autocomplete="off" style="flex:3 1 160px">
-        <button id="addRaidBtn">Add</button>
-      </div>
-      <div class="dim" style="font-size:13px;margin-top:4px">Floor: 0-15 or auto-N. The PC rejects names it does not know.</div>
-
-      <div class="row" style="margin-top:14px">
-        <button id="applyBtn" class="primary">Apply to PC</button>
-        <button id="resetBtn">Reload from PC</button>
-      </div>
-      <div class="dim" style="font-size:13px;margin-top:6px">Refused while the Raid Hunter settings window is open on the PC.</div>
+      <select id="setupMethod"></select>
+      <div class="check"><input id="autoRefillStamina" type="checkbox"><label for="autoRefillStamina">Auto-refill Stamina</label></div>
+      <div class="check"><input id="fasterAutoplay" type="checkbox"><label for="fasterAutoplay">Faster Autoplay</label></div>
+      <div class="check"><input id="enableDragonPlant" type="checkbox"><label for="enableDragonPlant">Enable Autoplant</label></div>
     </section>
 
     <section>
-      <h2>Raw settings JSON</h2>
-      <textarea id="raw" spellcheck="false"></textarea>
-      <div class="row" style="margin-top:8px"><button id="rawBtn">Apply raw JSON</button></div>
+      <h2>Raid map list</h2>
+      <p class="legend">
+        <b class="h">High</b> never yields. <b class="m">Medium</b> yields to High, never to Better Tasker.
+        <b class="l">Low</b> yields to Medium/High and Better Tasker.<br>
+        Auto-10 / Auto-15: starts at floor 1, advances on victory up to 10 or 15, resets to 0 after 10 defeats in a row.
+      </p>
+      <input id="search" type="search" placeholder="Filter raids" autocomplete="off">
+      <div id="raidList"></div>
+      <div id="raidEmpty" class="dim hidden" style="margin-top:10px">No raids to show yet.</div>
+      <div class="row" style="margin-top:12px">
+        <button id="allBtn" class="primary">Select all</button>
+        <button id="noneBtn" class="danger">Select none</button>
+      </div>
+    </section>
+
+    <section>
+      <details>
+        <summary>Raw settings JSON</summary>
+        <textarea id="raw" spellcheck="false" style="margin-top:8px"></textarea>
+        <div class="row" style="margin-top:8px"><button id="rawBtn">Apply raw JSON</button></div>
+      </details>
     </section>
   </div>
 </main>
+
+<div id="applyBar" class="hidden">
+  <div class="inner">
+    <span id="dirty"></span>
+    <button id="resetBtn">Reload</button>
+    <button id="applyBtn" class="primary">Apply to PC</button>
+  </div>
+</div>
 
 <script>
 'use strict';
@@ -110,18 +155,19 @@ const K_REFRESH = 'rcPageRefreshToken';
 const K_DEVICE = 'rcPageDevice';
 const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
+const AUTO_SETUP = 'Auto-setup';
 
 const $ = (id) => document.getElementById(id);
 let idToken = null, idExpires = 0;
 let streamAbort = null, idleTimer = null, running = false;
 let currentState = null;
 let pending = null; // { nonce, timer }
+let formDirty = false;
 
 function device() {
   const v = localStorage.getItem(K_DEVICE);
   return v && /^[A-Za-z0-9_-]{1,40}$/.test(v) ? v : 'main';
 }
-
 function show(el, text, cls) {
   el.textContent = text;
   el.className = 'status ' + (cls || '');
@@ -242,88 +288,214 @@ async function fetchState() {
   } catch (e) { /* the stream loop reports connection problems */ }
 }
 
-/* ---------- rendering ---------- */
-function parseSettings(s) {
-  try { return JSON.parse((s && s.settingsJson) || '{}') || {}; } catch (_) { return {}; }
+/* ---------- state parsing ---------- */
+function parseJson(text, fallback) {
+  try { const v = JSON.parse(text); return v === null || v === undefined ? fallback : v; } catch (_) { return fallback; }
 }
-let formDirty = false;
+const settingsOf = (s) => parseJson(s && s.settingsJson, {});
+const catalogOf = (s) => {
+  const list = parseJson(s && s.catalogJson, []);
+  return Array.isArray(list) ? list.filter((x) => x && typeof x.n === 'string') : [];
+};
+function setupOptionsOf(s) {
+  const list = parseJson(s && s.setupOptionsJson, [AUTO_SETUP]);
+  return Array.isArray(list) && list.length ? list : [AUTO_SETUP];
+}
 
+/* ---------- rendering ---------- */
 function renderState(s) {
   const box = $('stateBox');
   if (!s) { show(box, 'No data yet. The PC must have the game open.', 'dim'); return; }
   const age = s.updatedAt ? Math.round((Date.now() - s.updatedAt) / 1000) : null;
-  const lines = [
-    'Automation: ' + (s.automation ? 'ON' : 'off'),
-    'Raiding: ' + (s.raiding ? (s.raid || 'yes') : 'no'),
-    age === null ? '' : 'PC last reported ' + (age < 90 ? age + 's' : Math.round(age / 60) + ' min') + ' ago'
-  ].filter(Boolean);
-  show(box, lines.join('\n'), s.automation ? 'ok' : 'dim');
-  box.style.whiteSpace = 'pre-line';
-  if (!formDirty) fillForm(parseSettings(s));
+  let headline, cls;
+  if (s.raiding) { headline = 'Raiding: ' + (s.raid || 'unknown raid'); cls = 'ok'; }
+  else if (s.automation) { headline = 'Automation on, waiting for a raid'; cls = 'warn'; }
+  else { headline = 'Automation off, not raiding'; cls = 'dim'; }
+  const lines = [headline, age === null ? '' : 'PC last reported ' + (age < 90 ? age + 's' : Math.round(age / 60) + ' min') + ' ago'].filter(Boolean);
+  show(box, lines.join('\n'), cls);
+  if (!formDirty) fillForm(s);
 }
 
-function fillForm(st) {
+function setDirty(on) {
+  formDirty = on;
+  $('dirty').textContent = on ? 'Unsaved changes' : '';
+}
+
+function fillOptions(select, values, selected) {
+  select.textContent = '';
+  values.forEach((v) => {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = v;
+    select.appendChild(o);
+  });
+  select.value = values.includes(selected) ? selected : values[0];
+}
+
+function fillForm(s) {
+  const st = settingsOf(s);
+  const setups = setupOptionsOf(s);
+  fillOptions($('setupMethod'), setups, st.setupMethod || AUTO_SETUP);
   $('autoRefillStamina').checked = !!st.autoRefillStamina;
   $('fasterAutoplay').checked = !!st.fasterAutoplay;
   $('enableDragonPlant').checked = !!st.enableDragonPlant;
-  $('setupMethod').value = st.setupMethod || '';
-  const enabled = new Set(st.enabledRaidMaps || []);
-  const names = new Set([...enabled, ...Object.keys(st.raidPriorities || {}), ...Object.keys(st.raidFloors || {})]);
-  const tbody = $('raidTable').tBodies[0];
-  tbody.textContent = '';
-  [...names].sort().forEach((name) => addRaidRow(name, enabled.has(name), (st.raidPriorities || {})[name] || 'low', (st.raidFloors || {})[name]));
+  buildRaidList(st, catalogOf(s), setups);
   $('raw').value = JSON.stringify(st, null, 2);
+  $('applyBar').classList.remove('hidden');
 }
 
-function addRaidRow(name, on, prio, floor) {
-  const tr = document.createElement('tr');
-  tr.dataset.raid = name;
-  const c1 = document.createElement('td'), cb = document.createElement('input');
-  cb.type = 'checkbox'; cb.checked = on; cb.style.cssText = 'width:20px;height:20px';
-  c1.appendChild(cb);
-  const c2 = document.createElement('td'); c2.textContent = name;
-  const c3 = document.createElement('td'), sel = document.createElement('select');
-  ['low', 'medium', 'high'].forEach((p) => { const o = document.createElement('option'); o.value = p; o.textContent = p; sel.appendChild(o); });
-  sel.value = ['low', 'medium', 'high'].includes(prio) ? prio : 'low';
-  c3.appendChild(sel);
-  const c4 = document.createElement('td'), fl = document.createElement('input');
-  fl.type = 'text'; fl.value = floor === undefined ? '' : String(floor); fl.style.width = '80px'; fl.placeholder = '-';
-  c4.appendChild(fl);
-  tr.append(c1, c2, c3, c4);
-  tr.addEventListener('input', () => { formDirty = true; });
-  $('raidTable').tBodies[0].appendChild(tr);
+// Same order idea as the PC: permanent raids first, then events, regions with permanent raids first.
+function groupCatalog(catalog) {
+  const groups = new Map();
+  catalog.forEach((c) => {
+    const region = c.r || 'Other';
+    if (!groups.has(region)) groups.set(region, []);
+    groups.get(region).push(c);
+  });
+  const byName = (a, b) => a.n.localeCompare(b.n);
+  groups.forEach((raids) => raids.sort((a, b) => (a.e === b.e ? byName(a, b) : (a.e ? 1 : -1))));
+  const hasStatic = (raids) => raids.some((r) => !r.e);
+  return [...groups.entries()].sort(([ra, a], [rb, b]) => {
+    if (ra === 'Other') return 1;
+    if (rb === 'Other') return -1;
+    if (hasStatic(a) !== hasStatic(b)) return hasStatic(a) ? -1 : 1;
+    return ra.localeCompare(rb);
+  });
+}
+
+function styleSelect(sel) {
+  sel.classList.remove('p-low', 'p-medium', 'p-high');
+  sel.classList.add('p-' + sel.value);
+}
+
+function buildRaidList(st, catalog, setups) {
+  const list = $('raidList');
+  list.textContent = '';
+  if (!catalog.length) {
+    // Older PC build without a raid list: fall back to the raids the settings already mention.
+    const names = new Set([...(st.enabledRaidMaps || []), ...Object.keys(st.raidPriorities || {}), ...Object.keys(st.raidFloors || {})]);
+    names.forEach((n) => catalog.push({ n, r: 'Raids', e: false }));
+  }
+  $('raidEmpty').classList.toggle('hidden', catalog.length > 0);
+  const enabled = new Set(st.enabledRaidMaps || []);
+  groupCatalog(catalog).forEach(([region, raids]) => {
+    const head = document.createElement('div');
+    head.className = 'region'; head.textContent = region; head.dataset.region = region;
+    list.appendChild(head);
+    raids.forEach((c) => list.appendChild(buildRaidRow(c, st, enabled.has(c.n), setups)));
+  });
+  applyFilter();
+}
+
+function buildRaidRow(c, st, on, setups) {
+  const row = document.createElement('div');
+  row.className = 'raid'; row.dataset.raid = c.n; row.dataset.region = c.r || 'Other';
+  const own = (st.raidSettings && st.raidSettings[c.n]) || {};
+
+  const top = document.createElement('div'); top.className = 'raid-top';
+  const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = on; cb.className = 'js-on';
+  const name = document.createElement('span'); name.className = 'raid-name'; name.textContent = c.n;
+  name.addEventListener('click', () => { cb.checked = !cb.checked; setDirty(true); });
+  top.append(cb, name);
+  if (c.e) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'Event'; top.appendChild(b); }
+  const custom = document.createElement('span'); custom.className = 'custom js-custom'; custom.textContent = 'Custom';
+  top.appendChild(custom);
+
+  const ctl = document.createElement('div'); ctl.className = 'raid-ctl';
+  const prio = document.createElement('select'); prio.className = 'js-prio';
+  [['low', 'Low Priority'], ['medium', 'Medium Priority'], ['high', 'High Priority']].forEach(([v, t]) => {
+    const o = document.createElement('option'); o.value = v; o.textContent = t; prio.appendChild(o);
+  });
+  const savedPrio = st.raidPriorities && st.raidPriorities[c.n];
+  prio.value = ['low', 'medium', 'high'].includes(savedPrio) ? savedPrio : (c.e ? 'high' : 'medium');
+  styleSelect(prio);
+  const floor = document.createElement('select'); floor.className = 'floor js-floor';
+  for (let i = 0; i <= 15; i++) { const o = document.createElement('option'); o.value = String(i); o.textContent = 'Floor ' + i; floor.appendChild(o); }
+  ['auto-10', 'auto-15'].forEach((v) => { const o = document.createElement('option'); o.value = v; o.textContent = 'Auto-' + v.slice(5); floor.appendChild(o); });
+  const savedFloor = st.raidFloors && st.raidFloors[c.n];
+  floor.value = savedFloor === undefined ? '0' : String(savedFloor);
+  if (floor.value !== String(savedFloor === undefined ? 0 : savedFloor)) floor.value = '0';
+  const moreBtn = document.createElement('button'); moreBtn.type = 'button'; moreBtn.textContent = '...'; moreBtn.title = 'Per-raid settings';
+  ctl.append(prio, floor, moreBtn);
+
+  const more = document.createElement('div'); more.className = 'more hidden';
+  const l1 = document.createElement('label'); l1.textContent = 'Auto-refill Stamina';
+  const stam = document.createElement('select'); stam.className = 'js-stam';
+  [['default', 'Default (global)'], ['on', 'On'], ['off', 'Off']].forEach(([v, t]) => {
+    const o = document.createElement('option'); o.value = v; o.textContent = t; stam.appendChild(o);
+  });
+  stam.value = Object.prototype.hasOwnProperty.call(own, 'autoRefillStamina') ? (own.autoRefillStamina ? 'on' : 'off') : 'default';
+  const l2 = document.createElement('label'); l2.textContent = 'Setup method';
+  const setup = document.createElement('select'); setup.className = 'js-setup';
+  const values = ['default', ...setups];
+  values.forEach((v) => { const o = document.createElement('option'); o.value = v; o.textContent = v === 'default' ? 'Default (global)' : v; setup.appendChild(o); });
+  setup.value = own.setupMethod && values.includes(own.setupMethod) ? own.setupMethod : 'default';
+  more.append(l1, stam, l2, setup);
+
+  const refreshCustom = () => { custom.classList.toggle('hidden', stam.value === 'default' && setup.value === 'default'); };
+  refreshCustom();
+  moreBtn.addEventListener('click', () => more.classList.toggle('hidden'));
+  prio.addEventListener('change', () => styleSelect(prio));
+  row.addEventListener('input', () => { refreshCustom(); setDirty(true); });
+  row.append(top, ctl, more);
+  return row;
+}
+
+function applyFilter() {
+  const q = $('search').value.trim().toLowerCase();
+  const visibleRegions = new Set();
+  document.querySelectorAll('#raidList .raid').forEach((row) => {
+    const hit = !q || row.dataset.raid.toLowerCase().includes(q);
+    row.classList.toggle('hidden', !hit);
+    if (hit) visibleRegions.add(row.dataset.region);
+  });
+  document.querySelectorAll('#raidList .region').forEach((h) => h.classList.toggle('hidden', !visibleRegions.has(h.dataset.region)));
 }
 
 function collectSettings() {
-  const enabledRaidMaps = [], raidPriorities = {}, raidFloors = {};
-  for (const tr of $('raidTable').tBodies[0].rows) {
-    const name = tr.dataset.raid;
-    const [cb, , sel, fl] = [tr.cells[0].firstChild, null, tr.cells[2].firstChild, tr.cells[3].firstChild];
-    if (cb.checked) enabledRaidMaps.push(name);
-    raidPriorities[name] = sel.value;
-    const f = fl.value.trim();
-    if (f !== '') raidFloors[name] = /^\d+$/.test(f) ? parseInt(f, 10) : f;
-  }
+  const base = settingsOf(currentState);
+  const rows = [...document.querySelectorAll('#raidList .raid')];
+  const shown = new Set(rows.map((r) => r.dataset.raid));
+  const keepOnly = (obj) => Object.fromEntries(Object.entries(obj || {}).filter(([k]) => !shown.has(k)));
+
+  const enabledRaidMaps = (base.enabledRaidMaps || []).filter((n) => !shown.has(n));
+  const raidPriorities = keepOnly(base.raidPriorities);
+  const raidFloors = keepOnly(base.raidFloors);
+  const raidSettings = { ...(base.raidSettings || {}) };
+
+  rows.forEach((row) => {
+    const name = row.dataset.raid;
+    if (row.querySelector('.js-on').checked) enabledRaidMaps.push(name);
+    raidPriorities[name] = row.querySelector('.js-prio').value;
+    const f = row.querySelector('.js-floor').value;
+    raidFloors[name] = /^\d+$/.test(f) ? parseInt(f, 10) : f;
+    const entry = {};
+    const stam = row.querySelector('.js-stam').value;
+    const setup = row.querySelector('.js-setup').value;
+    if (stam !== 'default') entry.autoRefillStamina = stam === 'on';
+    if (setup !== 'default') entry.setupMethod = setup;
+    if (Object.keys(entry).length) raidSettings[name] = entry; else delete raidSettings[name];
+  });
+
   return {
     autoRefillStamina: $('autoRefillStamina').checked,
     fasterAutoplay: $('fasterAutoplay').checked,
     enableDragonPlant: $('enableDragonPlant').checked,
-    setupMethod: $('setupMethod').value.trim() || 'Auto-setup',
-    enabledRaidMaps, raidPriorities, raidFloors
+    setupMethod: $('setupMethod').value || AUTO_SETUP,
+    enabledRaidMaps, raidPriorities, raidFloors, raidSettings
   };
 }
 
 /* ---------- commands ---------- */
+function setButtons(busy) {
+  ['onBtn', 'offBtn', 'refreshBtn', 'applyBtn', 'rawBtn'].forEach((id) => { $(id).disabled = busy; });
+}
 function resolvePending(result) {
   if (!pending) return;
   clearTimeout(pending.timer);
   pending = null;
   show($('cmdMsg'), (result.ok ? 'Done: ' : 'Refused: ') + result.msg, result.ok ? 'ok' : 'bad');
   setButtons(false);
-  if (result.ok) formDirty = false;
-}
-function setButtons(busy) {
-  ['onBtn', 'offBtn', 'refreshBtn', 'applyBtn', 'rawBtn'].forEach((id) => { $(id).disabled = busy; });
+  if (result.ok && pending === null && result.msg === 'settings applied') setDirty(false);
 }
 async function sendCommand(cmd, args) {
   if (pending) return;
@@ -352,6 +524,7 @@ async function sendCommand(cmd, args) {
 function showApp(on) {
   $('loginBox').classList.toggle('hidden', on);
   $('app').classList.toggle('hidden', !on);
+  if (!on) $('applyBar').classList.add('hidden');
 }
 function signOut(msg) {
   stopStream();
@@ -363,7 +536,7 @@ function signOut(msg) {
 function enterApp() {
   showApp(true);
   $('device').value = device();
-  formDirty = false;
+  setDirty(false);
   startStream();
 }
 
@@ -383,7 +556,8 @@ $('deviceBtn').addEventListener('click', () => {
   const v = $('device').value.trim();
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(v)) { show($('conn'), 'Device name: letters, digits, - and _ only', 'bad'); return; }
   localStorage.setItem(K_DEVICE, v);
-  currentState = null; formDirty = false;
+  currentState = null; setDirty(false);
+  $('raidList').textContent = '';
   renderState(null);
   startStream();
 });
@@ -391,26 +565,40 @@ $('onBtn').addEventListener('click', () => sendCommand('setAutomation', { enable
 $('offBtn').addEventListener('click', () => sendCommand('setAutomation', { enabled: false }));
 $('refreshBtn').addEventListener('click', () => sendCommand('getState'));
 $('applyBtn').addEventListener('click', () => sendCommand('setSettings', { settings: collectSettings() }));
-$('resetBtn').addEventListener('click', () => { formDirty = false; if (currentState) fillForm(parseSettings(currentState)); });
+$('resetBtn').addEventListener('click', () => { setDirty(false); if (currentState) fillForm(currentState); });
 $('rawBtn').addEventListener('click', () => {
   let parsed;
   try { parsed = JSON.parse($('raw').value); } catch (_) { show($('cmdMsg'), 'Raw JSON is not valid', 'bad'); return; }
   sendCommand('setSettings', { settings: parsed });
 });
-$('addRaidBtn').addEventListener('click', () => {
-  const name = $('newRaid').value.trim();
-  if (!name) return;
-  const exists = [...$('raidTable').tBodies[0].rows].some((r) => r.dataset.raid === name);
-  if (!exists) { addRaidRow(name, true, 'low', undefined); formDirty = true; }
-  $('newRaid').value = '';
+$('allBtn').addEventListener('click', () => {
+  document.querySelectorAll('#raidList .raid:not(.hidden) .js-on').forEach((cb) => { cb.checked = true; });
+  setDirty(true);
 });
-['autoRefillStamina', 'fasterAutoplay', 'enableDragonPlant', 'setupMethod'].forEach((id) => {
-  $(id).addEventListener('input', () => { formDirty = true; });
+$('noneBtn').addEventListener('click', () => {
+  document.querySelectorAll('#raidList .raid:not(.hidden) .js-on').forEach((cb) => { cb.checked = false; });
+  setDirty(true);
+});
+$('search').addEventListener('input', applyFilter);
+['setupMethod', 'autoRefillStamina', 'fasterAutoplay', 'enableDragonPlant'].forEach((id) => {
+  $(id).addEventListener('input', () => setDirty(true));
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !localStorage.getItem(K_REFRESH) || $('app').classList.contains('hidden')) return;
   startStream();
 });
+
+setInterval(() => {
+  if (currentState && !$('app').classList.contains('hidden')) {
+    const keep = formDirty;
+    const box = $('stateBox');
+    const s = currentState;
+    const age = s.updatedAt ? Math.round((Date.now() - s.updatedAt) / 1000) : null;
+    const first = box.textContent.split('\n')[0];
+    if (age !== null) box.textContent = first + '\nPC last reported ' + (age < 90 ? age + 's' : Math.round(age / 60) + ' min') + ' ago';
+    formDirty = keep;
+  }
+}, 15000);
 
 if (localStorage.getItem(K_REFRESH)) enterApp();
 </script>
