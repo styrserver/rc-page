@@ -245,7 +245,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.5.4';
+const PAGE_VERSION = '1.5.5';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -258,9 +258,11 @@ let formDirty = false;
 let lastFormSig = '';
 let knownRaids = new Set();
 
+// A leading "__" is reserved: syncClock writes remote/__clock.
+const DEVICE_RE = /^(?!__)[A-Za-z0-9_-]{1,40}$/;
 function device() {
   const v = localStorage.getItem(K_DEVICE);
-  return v && /^[A-Za-z0-9_-]{1,40}$/.test(v) ? v : '';
+  return v && DEVICE_RE.test(v) ? v : '';
 }
 // Phone clock vs server clock (the PC stamps presence/state with server time and checks commands against its own
 // clock, which is in sync with the server). Measured by writing a server timestamp: the reply holds the real value.
@@ -278,7 +280,8 @@ async function syncClock() {
     }
   } catch (e) { if (e.permanent) throw e; }
 }
-const PRESENCE_STALE_MS = 3 * 60 * 1000; // the PC refreshes its presence every minute
+// The PC refreshes its presence every 20 s (60 s older builds) and treats 60 s as stale; 90 s leaves room for a slow beat.
+const PRESENCE_STALE_MS = 90 * 1000;
 let lastPresence = null;
 function presenceOnline(p) {
   return !!(p && p.id && typeof p.at === 'number' && nowMs() - p.at < PRESENCE_STALE_MS);
@@ -347,14 +350,19 @@ async function db(method, path, body, dev) {
   const res = await fetch(DB_URL + '/remote/' + (dev || device()) + (path ? '/' + path : '') + '.json?auth=' + encodeURIComponent(t), {
     method,
     headers: hasBody ? { 'Content-Type': 'application/json' } : undefined,
-    body: hasBody ? JSON.stringify(body) : undefined
+    body: hasBody ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15000)
   });
   if (!res.ok) throw new Error('Database ' + method + ' ' + (path || 'node') + ': ' + res.status);
   return res.json().catch(() => null);
 }
 
 /* ---------- live state (SSE) ---------- */
+// Bumped by every start and stop: a loop from an earlier start sees a different number and ends, so a stop
+// followed at once by a start never leaves two loops (and two open streams) running.
+let streamGen = 0;
 function stopStream() {
+  streamGen++;
   running = false; connected = false;
   if (streamAbort) { try { streamAbort.abort(); } catch (_) {} streamAbort = null; }
   if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
@@ -363,16 +371,19 @@ function armIdle(ctrl) {
   if (idleTimer) clearTimeout(idleTimer);
   idleTimer = setTimeout(() => { idleTimer = null; ctrl.abort(); }, IDLE_MS);
 }
-async function streamLoop() {
+async function streamLoop(gen) {
+  const alive = () => running && gen === streamGen;
   let backoff = 1000, denied = 0;
-  while (running) {
+  while (alive()) {
     const ctrl = new AbortController();
     streamAbort = ctrl;
     let connectedAt = 0;
     try {
       const t = await token();
+      if (!alive()) { ctrl.abort(); return; }
       const res = await fetch(DB_URL + '/remote/' + device() + '.json?auth=' + encodeURIComponent(t),
         { headers: { Accept: 'text/event-stream' }, signal: ctrl.signal });
+      if (!alive()) { ctrl.abort(); return; }
       if (res.status === 401 || res.status === 403) {
         idToken = null; denied++;
         if (denied >= 3) { show($('conn'), 'Access denied. Rules not published, or this account is not in admin-uids.', 'bad'); stopStream(); return; }
@@ -387,7 +398,7 @@ async function streamLoop() {
       if (!synced) sendCommand('getState');
       const reader = res.body.getReader(), dec = new TextDecoder();
       let buf = '';
-      while (running) {
+      while (alive()) {
         const { value, done } = await reader.read();
         if (done) break;
         armIdle(ctrl);
@@ -402,10 +413,11 @@ async function streamLoop() {
         }
       }
     } catch (e) {
-      if (!running) return;
+      if (!alive()) return;
       if (e.permanent) { signOut('Session expired: ' + e.message); return; }
     }
-    if (!running) return;
+    ctrl.abort(); // leaving the read loop for any reason closes this stream
+    if (!alive()) return;
     connected = false;
     if (connectedAt && Date.now() - connectedAt > 30000) backoff = 1000; // only a stable connection resets it
     show($('conn'), 'Reconnecting...', 'dim');
@@ -423,7 +435,7 @@ function onNodeEvent(block) {
   if (path === '/command' || path.startsWith('/command/')) return;
   fetchNode();
 }
-function startStream() { stopStream(); synced = false; running = true; streamLoop(); }
+function startStream() { stopStream(); synced = false; running = true; streamLoop(streamGen); }
 
 // One read of the device node: { presence, state, command }.
 async function fetchNode() {
@@ -765,7 +777,12 @@ async function sendCommand(cmd, args, meta) {
   const command = { cmd, nonce, ts: nowMs() };
   if (args !== undefined) command.args = JSON.stringify(args);
   setButtons(true);
-  if (Date.now() - skewAt > 300000) { await syncClock(); command.ts = nowMs(); }
+  // Claimed before any await, so a second tap meanwhile is ignored (the timer is set below).
+  pending = { nonce, cmd, meta, timer: null };
+  if (Date.now() - skewAt > 300000) {
+    try { await syncClock(); } catch (_) { /* the write below reports a dead session */ }
+    command.ts = nowMs();
+  }
   show($('cmdMsg'), 'Sent, waiting for the PC...', 'dim');
   pending = {
     nonce,
@@ -1354,7 +1371,8 @@ let pausedByHidden = false;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (running) { pausedByHidden = true; stopStream(); }
-  } else if (pausedByHidden) {
+  } else if (pausedByHidden || (!connected && !$('app').classList.contains('hidden'))) {
+    // Back in view: reconnect if we paused, or if the stream died while the tab was hidden.
     pausedByHidden = false;
     if (device() && localStorage.getItem(K_REFRESH)) startStream();
   }
@@ -1398,7 +1416,7 @@ $('loginBtn').addEventListener('click', async () => {
 $('logoutBtn').addEventListener('click', () => signOut());
 $('deviceBtn').addEventListener('click', async () => {
   const v = $('device').value.trim();
-  if (!/^[A-Za-z0-9_-]{1,40}$/.test(v)) { show($('conn'), 'Device name: letters, digits, - and _ only', 'bad'); return; }
+  if (!DEVICE_RE.test(v)) { show($('conn'), 'Device name: letters, digits, - and _ only (not starting with __)', 'bad'); return; }
   const btn = $('deviceBtn'); btn.disabled = true;
   show($('conn'), 'Checking the PC...', 'dim');
   try {
@@ -1430,10 +1448,6 @@ $('noneBtn').addEventListener('click', () => {
 $('search').addEventListener('input', applyFilter);
 ['setupMethod', 'autoRefillStamina', 'fasterAutoplay', 'enableDragonPlant'].forEach((id) => {
   $(id).addEventListener('input', () => setDirty(true));
-});
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden || connected || !device() || !localStorage.getItem(K_REFRESH) || $('app').classList.contains('hidden')) return;
-  startStream();
 });
 
 // Keep "reported Ns ago" and the live countdowns fresh without touching the form.
