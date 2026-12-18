@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Remote</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #141414; color: #e6e6e6; }
+  main { max-width: 640px; margin: 0 auto; padding: 14px; }
+  h1 { font-size: 18px; margin: 0 0 10px; }
+  h2 { font-size: 15px; margin: 0 0 8px; color: #aaa; font-weight: 600; }
+  section { background: #1e1e1e; border: 1px solid #333; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  label { display: block; margin: 8px 0 3px; color: #bbb; font-size: 14px; }
+  input[type=text], input[type=email], input[type=password], select, textarea {
+    width: 100%; padding: 9px; background: #111; color: #eee; border: 1px solid #444; border-radius: 6px; font: inherit;
+  }
+  textarea { min-height: 130px; font: 13px/1.35 ui-monospace, Consolas, monospace; }
+  button { padding: 10px 14px; border: 1px solid #555; border-radius: 6px; background: #2c2c2c; color: #eee; font: inherit; cursor: pointer; }
+  button.primary { background: #2f6f3e; border-color: #3f8f50; }
+  button.danger { background: #7a2b2b; border-color: #a04040; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .row > * { flex: 1 1 auto; }
+  .check { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: #e6e6e6; font-size: 16px; }
+  .check input { width: 20px; height: 20px; }
+  .status { padding: 8px 10px; border-radius: 6px; background: #111; border: 1px solid #333; font-size: 14px; min-height: 36px; }
+  .ok { color: #6fdc8c; } .bad { color: #ff8a8a; } .dim { color: #888; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { padding: 4px 3px; text-align: left; vertical-align: middle; }
+  td select, td input { padding: 6px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Raid Hunter remote</h1>
+
+  <section id="loginBox">
+    <h2>Sign in</h2>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password">
+    <div class="row" style="margin-top:10px"><button id="loginBtn" class="primary">Sign in</button></div>
+    <div id="loginMsg" class="status bad hidden" style="margin-top:10px"></div>
+  </section>
+
+  <div id="app" class="hidden">
+    <section>
+      <h2>PC</h2>
+      <label for="device">Device name (same as on the PC)</label>
+      <div class="row">
+        <input id="device" type="text" autocomplete="off" style="flex:3 1 140px">
+        <button id="deviceBtn">Use</button>
+        <button id="logoutBtn">Sign out</button>
+      </div>
+      <div id="conn" class="status dim" style="margin-top:10px">Connecting...</div>
+    </section>
+
+    <section>
+      <h2>Status</h2>
+      <div id="stateBox" class="status dim">No data yet. The PC must have the game open.</div>
+      <div class="row" style="margin-top:10px">
+        <button id="onBtn" class="primary">Automation on</button>
+        <button id="offBtn" class="danger">Automation off</button>
+        <button id="refreshBtn">Refresh</button>
+      </div>
+      <div id="cmdMsg" class="status hidden" style="margin-top:10px"></div>
+    </section>
+
+    <section>
+      <h2>Settings</h2>
+      <div class="check"><input id="autoRefillStamina" type="checkbox"><label for="autoRefillStamina" style="margin:0">Auto refill stamina</label></div>
+      <div class="check"><input id="fasterAutoplay" type="checkbox"><label for="fasterAutoplay" style="margin:0">Faster autoplay</label></div>
+      <div class="check"><input id="enableDragonPlant" type="checkbox"><label for="enableDragonPlant" style="margin:0">Dragon plant</label></div>
+      <label for="setupMethod">Setup method</label>
+      <input id="setupMethod" type="text" autocomplete="off">
+
+      <label style="margin-top:14px">Raids</label>
+      <table id="raidTable"><thead><tr><th>On</th><th>Raid</th><th>Priority</th><th>Floor</th></tr></thead><tbody></tbody></table>
+      <div class="row" style="margin-top:8px">
+        <input id="newRaid" type="text" placeholder="Add raid by exact name" autocomplete="off" style="flex:3 1 160px">
+        <button id="addRaidBtn">Add</button>
+      </div>
+      <div class="dim" style="font-size:13px;margin-top:4px">Floor: 0-15 or auto-N. The PC rejects names it does not know.</div>
+
+      <div class="row" style="margin-top:14px">
+        <button id="applyBtn" class="primary">Apply to PC</button>
+        <button id="resetBtn">Reload from PC</button>
+      </div>
+      <div class="dim" style="font-size:13px;margin-top:6px">Refused while the Raid Hunter settings window is open on the PC.</div>
+    </section>
+
+    <section>
+      <h2>Raw settings JSON</h2>
+      <textarea id="raw" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:8px"><button id="rawBtn">Apply raw JSON</button></div>
+    </section>
+  </div>
+</main>
+
+<script>
+'use strict';
+const DB_URL = 'https://vip-list-messages-default-rtdb.europe-west1.firebasedatabase.app';
+const API_KEY = 'AIzaSyCZCStP_M-QBWeKfRNOVg1R5JyTtMjLAPQ';
+const K_REFRESH = 'rcPageRefreshToken';
+const K_DEVICE = 'rcPageDevice';
+const CMD_TIMEOUT_MS = 20000;
+const IDLE_MS = 90000;
+
+const $ = (id) => document.getElementById(id);
+let idToken = null, idExpires = 0;
+let streamAbort = null, idleTimer = null, running = false;
+let currentState = null;
+let pending = null; // { nonce, timer }
+
+function device() {
+  const v = localStorage.getItem(K_DEVICE);
+  return v && /^[A-Za-z0-9_-]{1,40}$/.test(v) ? v : 'main';
+}
+
+function show(el, text, cls) {
+  el.textContent = text;
+  el.className = 'status ' + (cls || '');
+}
+
+/* ---------- auth ---------- */
+async function authPost(url, body, form) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json' },
+    body: form ? new URLSearchParams(body).toString() : JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const e = new Error((data.error && data.error.message) || ('HTTP ' + res.status));
+    e.permanent = res.status >= 400 && res.status < 500 && res.status !== 429;
+    throw e;
+  }
+  return data;
+}
+function setToken(t, secs) { idToken = t; idExpires = Date.now() + Number(secs) * 1000; }
+
+async function signIn(email, password) {
+  const d = await authPost('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + API_KEY,
+    { email, password, returnSecureToken: true });
+  localStorage.setItem(K_REFRESH, d.refreshToken);
+  setToken(d.idToken, d.expiresIn);
+}
+async function refresh() {
+  const r = localStorage.getItem(K_REFRESH);
+  if (!r) { const e = new Error('Not signed in'); e.permanent = true; throw e; }
+  const d = await authPost('https://securetoken.googleapis.com/v1/token?key=' + API_KEY,
+    { grant_type: 'refresh_token', refresh_token: r }, true);
+  setToken(d.id_token, d.expires_in);
+  if (d.refresh_token && d.refresh_token !== r) localStorage.setItem(K_REFRESH, d.refresh_token);
+}
+async function token() {
+  if (!idToken || Date.now() > idExpires - 5 * 60 * 1000) await refresh();
+  return idToken;
+}
+
+/* ---------- database ---------- */
+async function db(method, path, body) {
+  const t = await token();
+  const hasBody = body !== undefined;
+  const res = await fetch(DB_URL + '/remote/' + device() + '/' + path + '.json?auth=' + encodeURIComponent(t), {
+    method,
+    headers: hasBody ? { 'Content-Type': 'application/json' } : undefined,
+    body: hasBody ? JSON.stringify(body) : undefined
+  });
+  if (!res.ok) throw new Error('Database ' + method + ' ' + path + ': ' + res.status);
+  return res.json().catch(() => null);
+}
+
+/* ---------- live state (SSE) ---------- */
+function stopStream() {
+  running = false;
+  if (streamAbort) { try { streamAbort.abort(); } catch (_) {} streamAbort = null; }
+  if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+}
+function armIdle(ctrl) {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { idleTimer = null; ctrl.abort(); }, IDLE_MS);
+}
+async function streamLoop() {
+  let backoff = 1000, denied = 0;
+  while (running) {
+    const ctrl = new AbortController();
+    streamAbort = ctrl;
+    try {
+      const t = await token();
+      const res = await fetch(DB_URL + '/remote/' + device() + '/state.json?auth=' + encodeURIComponent(t),
+        { headers: { Accept: 'text/event-stream' }, signal: ctrl.signal });
+      if (res.status === 401 || res.status === 403) {
+        idToken = null; denied++;
+        if (denied >= 3) { show($('conn'), 'Access denied. Rules not published, or this account is not in admin-uids.', 'bad'); stopStream(); return; }
+        throw new Error('denied');
+      }
+      if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+      backoff = 1000; denied = 0;
+      show($('conn'), 'Connected to "' + device() + '"', 'ok');
+      armIdle(ctrl);
+      fetchState();
+      const reader = res.body.getReader(), dec = new TextDecoder();
+      let buf = '';
+      while (running) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        armIdle(ctrl);
+        buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+        let i;
+        while ((i = buf.indexOf('\n\n')) !== -1) {
+          const block = buf.slice(0, i); buf = buf.slice(i + 2);
+          const m = /^event: (.+)$/m.exec(block);
+          const ev = m ? m[1].trim() : '';
+          if (ev === 'put' || ev === 'patch') fetchState();
+          else if (ev === 'cancel' || ev === 'auth_revoked') { idToken = null; ctrl.abort(); }
+        }
+      }
+    } catch (e) {
+      if (!running) return;
+      if (e.permanent) { signOut('Session expired: ' + e.message); return; }
+    }
+    if (!running) return;
+    show($('conn'), 'Reconnecting...', 'dim');
+    await new Promise((r) => setTimeout(r, backoff));
+    backoff = Math.min(backoff * 2, 60000);
+  }
+}
+function startStream() { stopStream(); running = true; streamLoop(); }
+
+async function fetchState() {
+  try {
+    const s = await db('GET', 'state');
+    currentState = s;
+    renderState(s);
+    if (s && s.result && pending && s.result.nonce === pending.nonce) resolvePending(s.result);
+  } catch (e) { /* the stream loop reports connection problems */ }
+}
+
+/* ---------- rendering ---------- */
+function parseSettings(s) {
+  try { return JSON.parse((s && s.settingsJson) || '{}') || {}; } catch (_) { return {}; }
+}
+let formDirty = false;
+
+function renderState(s) {
+  const box = $('stateBox');
+  if (!s) { show(box, 'No data yet. The PC must have the game open.', 'dim'); return; }
+  const age = s.updatedAt ? Math.round((Date.now() - s.updatedAt) / 1000) : null;
+  const lines = [
+    'Automation: ' + (s.automation ? 'ON' : 'off'),
+    'Raiding: ' + (s.raiding ? (s.raid || 'yes') : 'no'),
+    age === null ? '' : 'PC last reported ' + (age < 90 ? age + 's' : Math.round(age / 60) + ' min') + ' ago'
+  ].filter(Boolean);
+  show(box, lines.join('\n'), s.automation ? 'ok' : 'dim');
+  box.style.whiteSpace = 'pre-line';
+  if (!formDirty) fillForm(parseSettings(s));
+}
+
+function fillForm(st) {
+  $('autoRefillStamina').checked = !!st.autoRefillStamina;
+  $('fasterAutoplay').checked = !!st.fasterAutoplay;
+  $('enableDragonPlant').checked = !!st.enableDragonPlant;
+  $('setupMethod').value = st.setupMethod || '';
+  const enabled = new Set(st.enabledRaidMaps || []);
+  const names = new Set([...enabled, ...Object.keys(st.raidPriorities || {}), ...Object.keys(st.raidFloors || {})]);
+  const tbody = $('raidTable').tBodies[0];
+  tbody.textContent = '';
+  [...names].sort().forEach((name) => addRaidRow(name, enabled.has(name), (st.raidPriorities || {})[name] || 'low', (st.raidFloors || {})[name]));
+  $('raw').value = JSON.stringify(st, null, 2);
+}
+
+function addRaidRow(name, on, prio, floor) {
+  const tr = document.createElement('tr');
+  tr.dataset.raid = name;
+  const c1 = document.createElement('td'), cb = document.createElement('input');
+  cb.type = 'checkbox'; cb.checked = on; cb.style.cssText = 'width:20px;height:20px';
+  c1.appendChild(cb);
+  const c2 = document.createElement('td'); c2.textContent = name;
+  const c3 = document.createElement('td'), sel = document.createElement('select');
+  ['low', 'medium', 'high'].forEach((p) => { const o = document.createElement('option'); o.value = p; o.textContent = p; sel.appendChild(o); });
+  sel.value = ['low', 'medium', 'high'].includes(prio) ? prio : 'low';
+  c3.appendChild(sel);
+  const c4 = document.createElement('td'), fl = document.createElement('input');
+  fl.type = 'text'; fl.value = floor === undefined ? '' : String(floor); fl.style.width = '80px'; fl.placeholder = '-';
+  c4.appendChild(fl);
+  tr.append(c1, c2, c3, c4);
+  tr.addEventListener('input', () => { formDirty = true; });
+  $('raidTable').tBodies[0].appendChild(tr);
+}
+
+function collectSettings() {
+  const enabledRaidMaps = [], raidPriorities = {}, raidFloors = {};
+  for (const tr of $('raidTable').tBodies[0].rows) {
+    const name = tr.dataset.raid;
+    const [cb, , sel, fl] = [tr.cells[0].firstChild, null, tr.cells[2].firstChild, tr.cells[3].firstChild];
+    if (cb.checked) enabledRaidMaps.push(name);
+    raidPriorities[name] = sel.value;
+    const f = fl.value.trim();
+    if (f !== '') raidFloors[name] = /^\d+$/.test(f) ? parseInt(f, 10) : f;
+  }
+  return {
+    autoRefillStamina: $('autoRefillStamina').checked,
+    fasterAutoplay: $('fasterAutoplay').checked,
+    enableDragonPlant: $('enableDragonPlant').checked,
+    setupMethod: $('setupMethod').value.trim() || 'Auto-setup',
+    enabledRaidMaps, raidPriorities, raidFloors
+  };
+}
+
+/* ---------- commands ---------- */
+function resolvePending(result) {
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  pending = null;
+  show($('cmdMsg'), (result.ok ? 'Done: ' : 'Refused: ') + result.msg, result.ok ? 'ok' : 'bad');
+  setButtons(false);
+  if (result.ok) formDirty = false;
+}
+function setButtons(busy) {
+  ['onBtn', 'offBtn', 'refreshBtn', 'applyBtn', 'rawBtn'].forEach((id) => { $(id).disabled = busy; });
+}
+async function sendCommand(cmd, args) {
+  if (pending) return;
+  const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const command = { cmd, nonce, ts: Date.now() };
+  if (args !== undefined) command.args = JSON.stringify(args);
+  setButtons(true);
+  show($('cmdMsg'), 'Sent, waiting for the PC...', 'dim');
+  pending = {
+    nonce,
+    timer: setTimeout(() => {
+      pending = null;
+      setButtons(false);
+      show($('cmdMsg'), 'No answer from the PC. Is the game tab open and signed in?', 'bad');
+    }, CMD_TIMEOUT_MS)
+  };
+  try {
+    await db('PUT', 'command', command);
+  } catch (e) {
+    clearTimeout(pending.timer); pending = null; setButtons(false);
+    show($('cmdMsg'), 'Send failed: ' + e.message, 'bad');
+  }
+}
+
+/* ---------- session ---------- */
+function showApp(on) {
+  $('loginBox').classList.toggle('hidden', on);
+  $('app').classList.toggle('hidden', !on);
+}
+function signOut(msg) {
+  stopStream();
+  localStorage.removeItem(K_REFRESH);
+  idToken = null;
+  showApp(false);
+  if (msg) show($('loginMsg'), msg, 'bad');
+}
+function enterApp() {
+  showApp(true);
+  $('device').value = device();
+  formDirty = false;
+  startStream();
+}
+
+$('loginBtn').addEventListener('click', async () => {
+  const btn = $('loginBtn'); btn.disabled = true;
+  $('loginMsg').className = 'status hidden';
+  try {
+    await signIn($('email').value.trim(), $('password').value);
+    $('password').value = '';
+    enterApp();
+  } catch (e) {
+    show($('loginMsg'), 'Sign-in failed: ' + e.message, 'bad');
+  } finally { btn.disabled = false; $('password').value = ''; }
+});
+$('logoutBtn').addEventListener('click', () => signOut());
+$('deviceBtn').addEventListener('click', () => {
+  const v = $('device').value.trim();
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(v)) { show($('conn'), 'Device name: letters, digits, - and _ only', 'bad'); return; }
+  localStorage.setItem(K_DEVICE, v);
+  currentState = null; formDirty = false;
+  renderState(null);
+  startStream();
+});
+$('onBtn').addEventListener('click', () => sendCommand('setAutomation', { enabled: true }));
+$('offBtn').addEventListener('click', () => sendCommand('setAutomation', { enabled: false }));
+$('refreshBtn').addEventListener('click', () => sendCommand('getState'));
+$('applyBtn').addEventListener('click', () => sendCommand('setSettings', { settings: collectSettings() }));
+$('resetBtn').addEventListener('click', () => { formDirty = false; if (currentState) fillForm(parseSettings(currentState)); });
+$('rawBtn').addEventListener('click', () => {
+  let parsed;
+  try { parsed = JSON.parse($('raw').value); } catch (_) { show($('cmdMsg'), 'Raw JSON is not valid', 'bad'); return; }
+  sendCommand('setSettings', { settings: parsed });
+});
+$('addRaidBtn').addEventListener('click', () => {
+  const name = $('newRaid').value.trim();
+  if (!name) return;
+  const exists = [...$('raidTable').tBodies[0].rows].some((r) => r.dataset.raid === name);
+  if (!exists) { addRaidRow(name, true, 'low', undefined); formDirty = true; }
+  $('newRaid').value = '';
+});
+['autoRefillStamina', 'fasterAutoplay', 'enableDragonPlant', 'setupMethod'].forEach((id) => {
+  $(id).addEventListener('input', () => { formDirty = true; });
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !localStorage.getItem(K_REFRESH) || $('app').classList.contains('hidden')) return;
+  startStream();
+});
+
+if (localStorage.getItem(K_REFRESH)) enterApp();
+</script>
+</body>
+</html>
