@@ -786,6 +786,11 @@ function buildField(modId, field, config) {
     box.append(mk('label', { htmlFor: id, textContent: field.label || key }), sel);
   } else if (field.type === 'number' || field.type === 'text') {
     const input = mk('input', { type: field.type === 'number' ? 'number' : 'text', id, value: value === undefined || value === null ? '' : String(value) });
+    if (field.type === 'number') {
+      if (Number.isFinite(field.min)) input.min = String(field.min);
+      if (Number.isFinite(field.max)) input.max = String(field.max);
+      input.inputMode = 'numeric';
+    }
     box.append(mk('label', { htmlFor: id, textContent: field.label || key }), input);
   } else if (field.type === 'boolmap') {
     box.append(fieldBoolMap(field, value));
@@ -866,6 +871,27 @@ function modMessage(modId, text, cls) {
   show(panel.querySelector('[data-role="msg"]'), text, cls);
 }
 
+// A schema field can carry confirm: { text, when?, values? }. It only asks when the value actually changed from what
+// the PC reported: bool -> new value equals `when` (default true); select -> new value is in `values`;
+// anything else (JSON lists and rules) -> any change.
+function sameJson(a, b) {
+  try { return JSON.stringify(JSON.parse(a)) === JSON.stringify(JSON.parse(b)); } catch (_) { return a === b; }
+}
+function riskyChanges(mod, config) {
+  const out = [];
+  (mod.schema || []).forEach((field) => {
+    if (!field || !field.confirm || typeof field.key !== 'string') return;
+    const before = mod.config ? mod.config[field.key] : undefined, now = config[field.key];
+    let risky = false;
+    if (field.type === 'bool') risky = now !== before && now === (field.confirm.when !== undefined ? field.confirm.when : true);
+    else if (field.type === 'select') risky = now !== before && Array.isArray(field.confirm.values) && field.confirm.values.includes(now);
+    else if (field.type === 'json') risky = typeof now === 'string' && !sameJson(String(before === undefined ? '{}' : before), now);
+    else risky = now !== before;
+    if (risky) out.push(String(field.confirm.text || ('Confirm the change to ' + (field.label || field.key) + '.')));
+  });
+  return out;
+}
+
 function applyMod(modId) {
   const mod = modConfigs && modConfigs[modId];
   if (!mod) return;
@@ -876,6 +902,8 @@ function applyMod(modId) {
     }
   }
   if (JSON.stringify(config).length > 55000) { modMessage(modId, 'Config too large to send', 'bad'); return; }
+  const warnings = riskyChanges(mod, config);
+  if (warnings.length && !window.confirm(warnings.join('\n\n') + '\n\nApply to the PC?')) { modMessage(modId, 'Cancelled, nothing was sent.', 'dim'); return; }
   modMessage(modId, 'Sending...', 'dim');
   sendCommand('setConfig', { mod: modId, config }, { mod: modId });
 }
