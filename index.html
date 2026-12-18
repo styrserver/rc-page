@@ -170,7 +170,12 @@ let knownRaids = new Set();
 
 function device() {
   const v = localStorage.getItem(K_DEVICE);
-  return v && /^[A-Za-z0-9_-]{1,40}$/.test(v) ? v : 'main';
+  return v && /^[A-Za-z0-9_-]{1,40}$/.test(v) ? v : '';
+}
+const PRESENCE_STALE_MS = 3 * 60 * 1000; // the PC refreshes its presence every minute
+let lastPresence = null;
+function presenceOnline(p) {
+  return !!(p && p.id && typeof p.at === 'number' && Date.now() - p.at < PRESENCE_STALE_MS);
 }
 function show(el, text, cls) {
   el.textContent = text;
@@ -214,15 +219,15 @@ async function token() {
 }
 
 /* ---------- database ---------- */
-async function db(method, path, body) {
+async function db(method, path, body, dev) {
   const t = await token();
   const hasBody = body !== undefined;
-  const res = await fetch(DB_URL + '/remote/' + device() + '/' + path + '.json?auth=' + encodeURIComponent(t), {
+  const res = await fetch(DB_URL + '/remote/' + (dev || device()) + (path ? '/' + path : '') + '.json?auth=' + encodeURIComponent(t), {
     method,
     headers: hasBody ? { 'Content-Type': 'application/json' } : undefined,
     body: hasBody ? JSON.stringify(body) : undefined
   });
-  if (!res.ok) throw new Error('Database ' + method + ' ' + path + ': ' + res.status);
+  if (!res.ok) throw new Error('Database ' + method + ' ' + (path || 'node') + ': ' + res.status);
   return res.json().catch(() => null);
 }
 
@@ -244,7 +249,7 @@ async function streamLoop() {
     let connectedAt = 0;
     try {
       const t = await token();
-      const res = await fetch(DB_URL + '/remote/' + device() + '/state.json?auth=' + encodeURIComponent(t),
+      const res = await fetch(DB_URL + '/remote/' + device() + '.json?auth=' + encodeURIComponent(t),
         { headers: { Accept: 'text/event-stream' }, signal: ctrl.signal });
       if (res.status === 401 || res.status === 403) {
         idToken = null; denied++;
@@ -255,7 +260,7 @@ async function streamLoop() {
       denied = 0; connectedAt = Date.now(); connected = true;
       show($('conn'), 'Connected to "' + device() + '"', 'ok');
       armIdle(ctrl);
-      fetchState();
+      fetchNode();
       const reader = res.body.getReader(), dec = new TextDecoder();
       let buf = '';
       while (running) {
@@ -268,7 +273,7 @@ async function streamLoop() {
           const block = buf.slice(0, i); buf = buf.slice(i + 2);
           const m = /^event: (.+)$/m.exec(block);
           const ev = m ? m[1].trim() : '';
-          if (ev === 'put' || ev === 'patch') fetchState();
+          if (ev === 'put' || ev === 'patch') fetchNode();
           else if (ev === 'cancel' || ev === 'auth_revoked') { idToken = null; ctrl.abort(); }
         }
       }
@@ -286,13 +291,41 @@ async function streamLoop() {
 }
 function startStream() { stopStream(); running = true; streamLoop(); }
 
-async function fetchState() {
+// One read of the device node: { presence, state, command }.
+async function fetchNode() {
+  const dev = device();
+  if (!dev) return;
   try {
-    const s = await db('GET', 'state');
+    const node = (await db('GET', '', undefined, dev)) || {};
+    if (dev !== device()) return; // the name changed while we waited
+    lastPresence = node.presence || null;
+    if (!presenceOnline(lastPresence)) { pcGone('PC disconnected'); return; }
+    const s = node.state || null;
     currentState = s;
     renderState(s);
     if (s && s.result && pending && s.result.nonce === pending.nonce) resolvePending(s.result);
   } catch (e) { /* the stream loop reports connection problems */ }
+}
+
+// The PC is not (or no longer) connected under this name: forget the name and stop listening.
+function pcGone(message) {
+  stopStream();
+  localStorage.removeItem(K_DEVICE);
+  lastPresence = null;
+  currentState = null;
+  if (pending) { clearTimeout(pending.timer); pending = null; setButtons(false); }
+  $('device').value = '';
+  setDirty(false);
+  lastFormSig = ''; lastCatalogSig = ''; knownRaids = new Set();
+  $('raidList').textContent = '';
+  renderState(null);
+  show($('conn'), message + '. Enter the device name shown in Mod Settings.', 'bad');
+}
+
+// Is a PC connected under this name right now?
+async function probeDevice(dev) {
+  const node = (await db('GET', 'presence', undefined, dev));
+  return presenceOnline(node);
 }
 
 /* ---------- state parsing ---------- */
@@ -582,6 +615,7 @@ function resolvePending(result) {
 }
 async function sendCommand(cmd, args) {
   if (pending) return;
+  if (!device()) { show($('cmdMsg'), 'No PC connected. Enter the device name first.', 'bad'); return; }
   const nonce = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const command = { cmd, nonce, ts: Date.now() };
   if (args !== undefined) command.args = JSON.stringify(args);
@@ -611,15 +645,25 @@ function showApp(on) {
 }
 function signOut(msg) {
   stopStream();
+  lastPresence = null;
   localStorage.removeItem(K_REFRESH);
   idToken = null;
   showApp(false);
   if (msg) show($('loginMsg'), msg, 'bad');
 }
-function enterApp() {
+async function enterApp() {
   showApp(true);
   $('device').value = device();
   setDirty(false);
+  renderState(null);
+  if (!device()) { show($('conn'), 'Enter the device name shown in Mod Settings.', 'dim'); return; }
+  show($('conn'), 'Checking the PC...', 'dim');
+  try {
+    if (!(await probeDevice(device()))) { pcGone('PC not connected'); return; }
+  } catch (e) {
+    if (e.permanent) { signOut('Session expired: ' + e.message); return; }
+    // network trouble: keep the name and let the stream loop retry
+  }
   startStream();
 }
 
@@ -635,9 +679,17 @@ $('loginBtn').addEventListener('click', async () => {
   } finally { btn.disabled = false; $('password').value = ''; }
 });
 $('logoutBtn').addEventListener('click', () => signOut());
-$('deviceBtn').addEventListener('click', () => {
+$('deviceBtn').addEventListener('click', async () => {
   const v = $('device').value.trim();
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(v)) { show($('conn'), 'Device name: letters, digits, - and _ only', 'bad'); return; }
+  const btn = $('deviceBtn'); btn.disabled = true;
+  show($('conn'), 'Checking the PC...', 'dim');
+  try {
+    if (!(await probeDevice(v))) { show($('conn'), 'No PC connected as "' + v + '". Check the name in Mod Settings.', 'bad'); return; }
+  } catch (e) {
+    show($('conn'), 'Check failed: ' + e.message, 'bad'); return;
+  } finally { btn.disabled = false; }
+  stopStream();
   localStorage.setItem(K_DEVICE, v);
   currentState = null; setDirty(false);
   lastFormSig = ''; lastCatalogSig = ''; knownRaids = new Set();
@@ -668,13 +720,15 @@ $('search').addEventListener('input', applyFilter);
   $(id).addEventListener('input', () => setDirty(true));
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden || connected || !localStorage.getItem(K_REFRESH) || $('app').classList.contains('hidden')) return;
+  if (document.hidden || connected || !device() || !localStorage.getItem(K_REFRESH) || $('app').classList.contains('hidden')) return;
   startStream();
 });
 
 // Keep "reported Ns ago" and the live countdowns fresh without touching the form.
 setInterval(() => {
-  if (!currentState || $('app').classList.contains('hidden')) return;
+  if ($('app').classList.contains('hidden')) return;
+  if (running && lastPresence && !presenceOnline(lastPresence)) { pcGone('PC disconnected'); return; }
+  if (!currentState) return;
   const box = $('stateBox');
   box.textContent = box.textContent.split('\n')[0] + '\n' + ageText(currentState);
   renderLive(currentState);
