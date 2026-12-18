@@ -97,18 +97,18 @@
   /* ---- game look: pixel font, flat grey bevelled panels, gold titles, square corners, tight spacing ---- */
   @font-face { font-family: BAPixel; src: url(https://bestiaryarena.com/_next/static/media/b325803973a1080a-s.p.woff2) format("woff2"); font-display: swap; }
   :root { --bg: #1b1b1b; --panel: #2a2a2a; --pressed: #202020; --field: #363636; --line: #4a4a4a; --text: #c0c0c0; --bright: #f4f4f4; --dim: #909090; --accent: #ffe066; }
-  body { font: 14px/1.2 BAPixel, system-ui, sans-serif; color: var(--text); -webkit-font-smoothing: none; }
+  body { font: 16px/1.2 BAPixel, system-ui, sans-serif; color: var(--text); -webkit-font-smoothing: none; }
   main { padding: 6px 6px 70px; }
   header { margin: 0 0 6px; gap: 8px; }
   header img { width: 32px; height: 32px; }
-  h1 { font-size: 16px; color: var(--bright); letter-spacing: 1px; word-spacing: -3px; }
-  h2 { font-size: 16px; margin: 0 0 4px; color: var(--accent); font-weight: normal; letter-spacing: 1px; word-spacing: -3px; }
+  h1 { font-size: 20px; color: var(--bright); letter-spacing: 1px; word-spacing: -3px; }
+  h2 { font-size: 18px; margin: 0 0 4px; color: var(--accent); font-weight: normal; letter-spacing: 1px; word-spacing: -3px; }
   section { background: var(--pressed); border: 0; border-radius: 0; padding: 6px; margin-bottom: 3px; box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 0 0 2px #3c3c3c; }
-  label { margin: 4px 0 2px; font-size: 14px; color: var(--text); }
+  label { margin: 4px 0 2px; font-size: 16px; color: var(--text); }
   input[type=text], input[type=email], input[type=password], input[type=search], select, textarea {
     padding: 4px 6px; background: var(--field); color: var(--bright); border: 0; border-radius: 0; box-shadow: inset 0 0 0 1px #0c0c0c;
   }
-  select { background-clip: padding-box; line-height: 1.3; min-height: 26px; }
+  select { background-clip: padding-box; line-height: 1.3; min-height: 30px; }
   button { padding: 5px 9px; border: 0; border-radius: 0; background: #3e3e3e; color: var(--bright); box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 2px 0 #5c5c5c; text-shadow: 0 1px 0 #000; }
   button:active:not(:disabled) { background: #2e2e2e; box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 2px 0 #1a1a1a; }
   button.primary { background: #2f6f3e; box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 2px 0 #4f9a60; }
@@ -116,25 +116,25 @@
   .row { gap: 4px; }
   .check { margin: 4px 0; gap: 6px; }
   .check input, .raid-top input[type=checkbox], .mod-row input[type=checkbox] { width: 16px; height: 16px; }
-  .check label { font-size: 14px; }
-  .status { padding: 4px 6px; border-radius: 0; background: #151515; border: 0; box-shadow: inset 0 0 0 1px #0c0c0c; font-size: 14px; min-height: 0; }
-  .region { margin: 8px 0 2px; padding-bottom: 1px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .check label { font-size: 16px; }
+  .status { padding: 4px 6px; border-radius: 0; background: #151515; border: 0; box-shadow: inset 0 0 0 1px #0c0c0c; font-size: 16px; min-height: 0; }
+  .region { margin: 8px 0 2px; padding-bottom: 1px; border-bottom: 1px solid var(--line); font-size: 16px; }
   .raid { padding: 3px 0; border-bottom: 1px solid #2a2a2a; }
-  .raid-name { font-size: 14px; color: var(--bright); }
+  .raid-name { font-size: 16px; color: var(--bright); }
   .raid-ctl { margin: 3px 0 0 26px; gap: 4px; }
-  .raid-ctl select { padding: 3px 2px; font-size: 14px; font-weight: normal; }
+  .raid-ctl select { padding: 3px 2px; font-size: 16px; font-weight: normal; }
   .raid-ctl button { padding: 3px 8px; }
-  .badge, .live, .custom { font-size: 12px; padding: 0 4px; border-radius: 0; }
+  .badge, .live, .custom { font-size: 14px; padding: 0 4px; border-radius: 0; }
   .more { margin: 3px 0 0 26px; padding: 4px; background: #181818; border: 0; border-radius: 0; box-shadow: inset 0 0 0 1px #0c0c0c; }
-  .legend { font-size: 14px; line-height: 1.3; margin: 0 0 4px; color: var(--dim); }
-  details > summary { font-size: 14px; padding: 1px 0; }
+  .legend { font-size: 16px; line-height: 1.3; margin: 0 0 4px; color: var(--dim); }
+  details > summary { font-size: 16px; padding: 1px 0; }
   .tabs { gap: 2px; margin: 0 0 4px; }
   .tab { padding: 5px 10px; background: #2c2c2c; }
   .tab.active { background: var(--pressed); color: var(--accent); box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 -2px 0 var(--accent); }
-  .field-note { font-size: 14px; margin: 1px 0 3px; }
+  .field-note { font-size: 16px; margin: 1px 0 3px; }
   .mod-filter { margin: 3px 0; }
   .mod-row { gap: 6px; padding: 2px 0; }
-  .mod-row label { font-size: 14px; }
+  .mod-row label { font-size: 16px; }
   .mod-detail { margin: 1px 0 4px 22px; padding: 4px 6px; background: #181818; border: 0; border-radius: 0; box-shadow: inset 0 0 0 1px #0c0c0c; }
   .mod-detail button { margin-top: 4px; padding: 3px 8px; }
   .mod-list { border: 0; border-radius: 0; margin: 3px 0; padding: 2px 6px; background: #181818; box-shadow: inset 0 0 0 1px #0c0c0c; }
@@ -142,7 +142,7 @@
   .mod-bar { margin-top: 6px; padding: 4px 0; background: var(--pressed); }
   #applyBar { background: #151515; border-top: 1px solid #0c0c0c; padding: 5px 6px; }
   #applyBar .inner { gap: 4px; }
-  #dirty, .mod-dirty { font-size: 14px; }
+  #dirty, .mod-dirty { font-size: 16px; }
   textarea { font: 12px/1.3 ui-monospace, Consolas, monospace; }
   @supports (-webkit-touch-callout: none) { input, select, textarea { font-size: 16px !important; } } /* iOS zooms on focus below 16px */
 </style>
@@ -236,7 +236,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.4.0';
+const PAGE_VERSION = '1.4.1';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'Raid Hunter remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
