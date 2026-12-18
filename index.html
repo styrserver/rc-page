@@ -186,6 +186,13 @@
         <button id="refreshBtn">Refresh</button>
       </div>
     </section>
+    <section>
+      <details id="logDetails">
+        <summary>Log</summary>
+        <pre id="logBox" class="status dim" style="margin-top:8px;max-height:260px;overflow:auto;font-size:12px"></pre>
+        <div class="row" style="margin-top:8px"><button id="logCopy">Copy log</button></div>
+      </details>
+    </section>
     <section id="modSummary" class="hidden"><h2>Mods</h2><div id="modSummaryList"></div></section>
     </div>
     <div id="tab-mods"></div>
@@ -238,7 +245,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.5.0';
+const PAGE_VERSION = '1.5.1';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -274,9 +281,25 @@ let lastPresence = null;
 function presenceOnline(p) {
   return !!(p && p.id && typeof p.at === 'number' && nowMs() - p.at < PRESENCE_STALE_MS);
 }
+// Event log (phone has no console): status lines of the connection, commands and sign-in, plus uncaught errors.
+const LOG_MAX = 80;
+const logLines = [];
+const LOGGED = new Set(['conn', 'cmdMsg', 'loginMsg']);
+function plog(text) {
+  const t = new Date().toTimeString().slice(0, 8);
+  const line = t + ' ' + String(text).replace(/\s+/g, ' ').slice(0, 300);
+  if (logLines.length && logLines[logLines.length - 1].slice(9) === line.slice(9)) return;
+  logLines.push(line);
+  if (logLines.length > LOG_MAX) logLines.shift();
+  const box = document.getElementById('logBox');
+  if (box) { box.textContent = logLines.join('\n'); box.scrollTop = box.scrollHeight; }
+}
+window.addEventListener('error', (e) => plog('error: ' + e.message));
+window.addEventListener('unhandledrejection', (e) => plog('error: ' + (e.reason && e.reason.message || e.reason)));
 function show(el, text, cls) {
   el.textContent = text;
   el.className = 'status ' + (cls || '');
+  if (LOGGED.has(el.id)) plog(el.id + ': ' + text);
 }
 
 /* ---------- auth ---------- */
@@ -1290,6 +1313,12 @@ function renderConfigs(s) {
   });
   selectTab(activeTab);
 }
+$('logDetails').addEventListener('toggle', () => { $('logBox').textContent = logLines.join('\n'); });
+$('logCopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(logLines.join('\n')); $('logCopy').textContent = 'Copied'; }
+  catch (_) { $('logBox').textContent = logLines.join('\n'); $('logCopy').textContent = 'Select text to copy'; }
+  setTimeout(() => { $('logCopy').textContent = 'Copy log'; }, 2000);
+});
 $('tabBar').addEventListener('click', (e) => {
   const tab = e.target.closest && e.target.closest('.tab');
   if (tab) selectTab(tab.dataset.tab);
