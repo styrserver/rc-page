@@ -245,7 +245,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.5.2';
+const PAGE_VERSION = '1.5.3';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -394,7 +394,7 @@ async function streamLoop() {
           const block = buf.slice(0, i); buf = buf.slice(i + 2);
           const m = /^event: (.+)$/m.exec(block);
           const ev = m ? m[1].trim() : '';
-          if (ev === 'put' || ev === 'patch') fetchNode();
+          if (ev === 'put' || ev === 'patch') onNodeEvent(block);
           else if (ev === 'cancel' || ev === 'auth_revoked') { idToken = null; ctrl.abort(); }
         }
       }
@@ -409,6 +409,16 @@ async function streamLoop() {
     await new Promise((r) => setTimeout(r, backoff));
     backoff = Math.min(backoff * 2, 60000);
   }
+}
+// Heartbeat and command echoes need no re-read of the whole node (state can be tens of KB).
+function onNodeEvent(block) {
+  const m = /^data: (.*)$/m.exec(block);
+  let ev = null;
+  try { ev = m ? JSON.parse(m[1]) : null; } catch (_) { /* unreadable: read the node */ }
+  const path = ev && typeof ev.path === 'string' ? ev.path : '';
+  if (path === '/presence/at' && lastPresence && typeof ev.data === 'number') { lastPresence.at = ev.data; return; }
+  if (path === '/command' || path.startsWith('/command/')) return;
+  fetchNode();
 }
 function startStream() { stopStream(); running = true; streamLoop(); }
 
@@ -1331,7 +1341,18 @@ function showApp(on) {
   $('app').classList.toggle('hidden', !on);
   if (!on) $('applyBar').classList.add('hidden');
 }
+// A hidden tab keeps no stream open (battery, data); coming back reconnects and reads the node once.
+let pausedByHidden = false;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (running) { pausedByHidden = true; stopStream(); }
+  } else if (pausedByHidden) {
+    pausedByHidden = false;
+    if (device() && localStorage.getItem(K_REFRESH)) startStream();
+  }
+});
 function signOut(msg) {
+  pausedByHidden = false;
   stopStream();
   lastPresence = null;
   localStorage.removeItem(K_REFRESH);
