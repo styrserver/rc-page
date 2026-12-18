@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; font-src https://bestiaryarena.com; connect-src 'self' https://vip-list-messages-default-rtdb.europe-west1.firebasedatabase.app https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
-<title>Raid Hunter remote</title>
+<title>SuperMod Remote</title>
 <link rel="icon" type="image/png" href="icon-32.png">
 <link rel="apple-touch-icon" href="icon-128.png">
 <meta name="theme-color" content="#141414">
@@ -149,7 +149,7 @@
 </head>
 <body>
 <main>
-  <header><img src="icon-128.png" alt="" width="48" height="48"><h1>Raid Hunter remote</h1></header>
+  <header><img src="icon-128.png" alt="" width="48" height="48"><h1>SuperMod Remote</h1></header>
 
   <section id="loginBox">
     <h2>Sign in</h2>
@@ -173,8 +173,11 @@
       <div id="conn" class="status dim" style="margin-top:10px">Connecting...</div>
     </section>
 
+    <div id="cmdMsg" class="status hidden" style="margin-bottom:12px"></div>
+    <div id="tabBar" class="tabs"></div>
+    <div id="tab-home">
     <section>
-      <h2>Status</h2>
+      <h2>Summary</h2>
       <div id="stateBox" class="status dim">No data yet. The PC must have the game open.</div>
       <div id="liveBox" class="status dim hidden" style="margin-top:8px"></div>
       <div class="row" style="margin-top:10px">
@@ -182,10 +185,9 @@
         <button id="offBtn" class="danger">Automation off</button>
         <button id="refreshBtn">Refresh</button>
       </div>
-      <div id="cmdMsg" class="status hidden" style="margin-top:10px"></div>
     </section>
-
-    <div id="tabBar" class="tabs hidden"></div>
+    <section id="modSummary" class="hidden"><h2>Mods</h2><div id="modSummaryList"></div></section>
+    </div>
     <div id="tab-mods"></div>
     <div id="tab-raid">
     <section>
@@ -236,9 +238,9 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.4.2';
+const PAGE_VERSION = '1.5.0';
 const $ = (id) => document.getElementById(id);
-$('ver').textContent = 'Raid Hunter remote v' + PAGE_VERSION;
+$('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
 let streamAbort = null, idleTimer = null, running = false, connected = false;
 let currentState = null;
@@ -746,7 +748,7 @@ async function sendCommand(cmd, args, meta) {
 // (older extension build, or no other mod loaded) none of this shows and the page is just Raid Hunter.
 // Field types: bool, select, number, text, heading, boolmap (items), nummap (items, min, max), json.
 let modConfigs = null;
-let activeTab = 'raid';
+let activeTab = 'home';
 const modSig = {};
 const modDirty = {};
 const MOD_ID = /^[A-Za-z0-9_-]{1,40}$/;
@@ -767,6 +769,7 @@ function setModDirty(id, on) {
 
 function selectTab(id) {
   activeTab = id;
+  $('tab-home').classList.toggle('hidden', id !== 'home');
   $('tab-raid').classList.toggle('hidden', id !== 'raid');
   document.querySelectorAll('#tab-mods .mod-panel').forEach((p) => p.classList.toggle('hidden', p.dataset.mod !== id));
   document.querySelectorAll('#tabBar .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === id));
@@ -775,19 +778,22 @@ function selectTab(id) {
 
 function buildTabBar(ids) {
   const bar = $('tabBar');
-  const wanted = ['raid', ...ids].join(',');
+  const wanted = ['home', 'raid', ...ids].join(',');
   if (bar.dataset.ids === wanted) return;
   bar.dataset.ids = wanted;
   bar.textContent = '';
-  bar.append(mk('button', { className: 'tab', textContent: 'Raid Hunter' }));
-  bar.lastChild.dataset.tab = 'raid';
+  [['home', 'Summary'], ['raid', 'Raid Hunter']].forEach(([id, label]) => {
+    const b = mk('button', { className: 'tab', textContent: label });
+    b.dataset.tab = id;
+    bar.append(b);
+  });
   ids.forEach((id) => {
     const b = mk('button', { className: 'tab', textContent: String(modConfigs[id].title || id).slice(0, 30) });
     b.dataset.tab = id;
     bar.append(b);
   });
   bar.classList.remove('hidden');
-  if (activeTab !== 'raid' && !ids.includes(activeTab)) activeTab = 'raid';
+  if (activeTab !== 'home' && activeTab !== 'raid' && !ids.includes(activeTab)) activeTab = 'home';
 }
 
 /* detail editor: the small per-item panel (like the right-click menu on the PC) */
@@ -1238,12 +1244,24 @@ function applyMod(modId) {
 
 // Mirror the command result into the open tab, so it is not only shown above the tabs.
 new MutationObserver(() => {
-  if (activeTab === 'raid') return;
+  if (activeTab === 'home' || activeTab === 'raid') return;
   const panel = modPanel(activeTab);
   const src = $('cmdMsg');
   if (!panel || src.classList.contains('hidden')) return;
   show(panel.querySelector('[data-role="msg"]'), src.textContent, /\bok\b/.test(src.className) ? 'ok' : /\bbad\b/.test(src.className) ? 'bad' : 'dim');
 }).observe($('cmdMsg'), { childList: true, characterData: true, subtree: true, attributes: true });
+
+// Summary tab: one row per mod tab, with a button that opens it.
+function renderModSummary(ids) {
+  const list = $('modSummaryList');
+  list.textContent = '';
+  ids.forEach((id) => {
+    const open = mk('button', { textContent: 'Open' });
+    open.addEventListener('click', () => selectTab(id));
+    list.append(mk('div', { className: 'mod-row' }, mk('label', { textContent: String(modConfigs[id].title || id).slice(0, 30) }), open));
+  });
+  $('modSummary').classList.toggle('hidden', !ids.length);
+}
 
 function renderConfigs(s) {
   let parsed = s && s.configsJson ? parseJson(s.configsJson, null) : null;
@@ -1251,15 +1269,16 @@ function renderConfigs(s) {
     ? Object.keys(parsed).filter((id) => MOD_ID.test(id) && parsed[id] && Array.isArray(parsed[id].schema)) : [];
   if (!ids.length) {
     modConfigs = null;
-    $('tabBar').classList.add('hidden');
-    $('tabBar').dataset.ids = '';
+    buildTabBar([]);
     $('tab-mods').textContent = '';
     Object.keys(modSig).forEach((k) => { delete modSig[k]; delete modDirty[k]; });
-    selectTab('raid');
+    renderModSummary([]);
+    selectTab(activeTab === 'raid' ? 'raid' : 'home');
     return;
   }
   modConfigs = parsed;
   buildTabBar(ids);
+  renderModSummary(ids);
   document.querySelectorAll('#tab-mods .mod-panel').forEach((p) => { if (!ids.includes(p.dataset.mod)) p.remove(); });
   ids.forEach((id) => {
     const sig = JSON.stringify([parsed[id].schema, parsed[id].config]);
