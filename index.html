@@ -299,7 +299,10 @@ async function fetchNode() {
     const node = (await db('GET', '', undefined, dev)) || {};
     if (dev !== device()) return; // the name changed while we waited
     lastPresence = node.presence || null;
-    if (!presenceOnline(lastPresence)) { pcGone('PC disconnected'); return; }
+    // An older PC build writes no presence at all: still usable, just no connection check.
+    const legacy = !lastPresence && !!node.state;
+    if (!legacy && !presenceOnline(lastPresence)) { pcGone('PC disconnected'); return; }
+    if (legacy) show($('conn'), 'Connected to "' + dev + '" (older PC version: no connection check)', 'ok');
     const s = node.state || null;
     currentState = s;
     renderState(s);
@@ -324,8 +327,8 @@ function pcGone(message) {
 
 // Is a PC connected under this name right now?
 async function probeDevice(dev) {
-  const node = (await db('GET', 'presence', undefined, dev));
-  return presenceOnline(node);
+  const node = (await db('GET', '', undefined, dev)) || {};
+  return presenceOnline(node.presence) || (!node.presence && !!node.state);
 }
 
 /* ---------- state parsing ---------- */
