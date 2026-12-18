@@ -191,7 +191,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.1.1';
+const PAGE_VERSION = '1.2.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'Raid Hunter remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -1307,6 +1307,20 @@ setInterval(() => {
   renderLive(currentState);
 }, 15000);
 
+// GitHub Pages caches the page for ~10 min and a home-screen app keeps it longer: ask the server for the newest
+// copy and jump to it when the version differs (a ?v= address skips the stale cache; no loop if it still differs).
+async function checkForNewPage() {
+  try {
+    const res = await fetch('index.html?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) return;
+    const m = /const PAGE_VERSION = '([^']+)'/.exec(await res.text());
+    if (!m || m[1] === PAGE_VERSION) return;
+    if (new URLSearchParams(location.search).get('v') === m[1]) return;
+    location.replace(location.pathname + '?v=' + encodeURIComponent(m[1]));
+  } catch (_) { /* offline: keep this copy */ }
+}
+checkForNewPage();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForNewPage(); });
 ['gesturestart', 'gesturechange', 'gestureend'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault()));
 if (localStorage.getItem(K_REFRESH)) enterApp();
 </script>
