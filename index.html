@@ -161,7 +161,7 @@ const AUTO_SETUP = 'Auto-setup';
 
 const $ = (id) => document.getElementById(id);
 let idToken = null, idExpires = 0;
-let streamAbort = null, idleTimer = null, running = false;
+let streamAbort = null, idleTimer = null, running = false, connected = false;
 let currentState = null;
 let pending = null; // { nonce, timer }
 let formDirty = false;
@@ -228,7 +228,7 @@ async function db(method, path, body) {
 
 /* ---------- live state (SSE) ---------- */
 function stopStream() {
-  running = false;
+  running = false; connected = false;
   if (streamAbort) { try { streamAbort.abort(); } catch (_) {} streamAbort = null; }
   if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
 }
@@ -241,6 +241,7 @@ async function streamLoop() {
   while (running) {
     const ctrl = new AbortController();
     streamAbort = ctrl;
+    let connectedAt = 0;
     try {
       const t = await token();
       const res = await fetch(DB_URL + '/remote/' + device() + '/state.json?auth=' + encodeURIComponent(t),
@@ -251,7 +252,7 @@ async function streamLoop() {
         throw new Error('denied');
       }
       if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
-      backoff = 1000; denied = 0;
+      denied = 0; connectedAt = Date.now(); connected = true;
       show($('conn'), 'Connected to "' + device() + '"', 'ok');
       armIdle(ctrl);
       fetchState();
@@ -276,6 +277,8 @@ async function streamLoop() {
       if (e.permanent) { signOut('Session expired: ' + e.message); return; }
     }
     if (!running) return;
+    connected = false;
+    if (connectedAt && Date.now() - connectedAt > 30000) backoff = 1000; // only a stable connection resets it
     show($('conn'), 'Reconnecting...', 'dim');
     await new Promise((r) => setTimeout(r, backoff));
     backoff = Math.min(backoff * 2, 60000);
@@ -307,15 +310,20 @@ function setupOptionsOf(s) {
 }
 
 /* ---------- rendering ---------- */
+function ageText(s) {
+  if (!s.updatedAt) return '';
+  const age = Math.round((Date.now() - s.updatedAt) / 1000);
+  return 'PC last reported ' + (age < 90 ? age + 's' : Math.round(age / 60) + ' min') + ' ago';
+}
+
 function renderState(s) {
   const box = $('stateBox');
   if (!s) { show(box, 'No data yet. The PC must have the game open.', 'dim'); return; }
-  const age = s.updatedAt ? Math.round((Date.now() - s.updatedAt) / 1000) : null;
   let headline, cls;
   if (s.raiding) { headline = 'Raiding: ' + (s.raid || 'unknown raid'); cls = 'ok'; }
   else if (s.automation) { headline = 'Automation on, waiting for a raid'; cls = 'warn'; }
   else { headline = 'Automation off, not raiding'; cls = 'dim'; }
-  const lines = [headline, age === null ? '' : 'PC last reported ' + (age < 90 ? age + 's' : Math.round(age / 60) + ' min') + ' ago'].filter(Boolean);
+  const lines = [headline, ageText(s)].filter(Boolean);
   show(box, lines.join('\n'), cls);
   const sig = formSig(s);
   if (!formDirty) {
@@ -420,7 +428,7 @@ function fillForm(s) {
   lastFormSig = formSig(s);
 }
 
-// Same order idea as the PC: permanent raids first, then events, regions with permanent raids first.
+// The PC lists regions and raids in the game's own order; keep it exactly (no sorting here).
 function groupCatalog(catalog) {
   const groups = new Map();
   catalog.forEach((c) => {
@@ -428,15 +436,7 @@ function groupCatalog(catalog) {
     if (!groups.has(region)) groups.set(region, []);
     groups.get(region).push(c);
   });
-  const byName = (a, b) => a.n.localeCompare(b.n);
-  groups.forEach((raids) => raids.sort((a, b) => (a.e === b.e ? byName(a, b) : (a.e ? 1 : -1))));
-  const hasStatic = (raids) => raids.some((r) => !r.e);
-  return [...groups.entries()].sort(([ra, a], [rb, b]) => {
-    if (ra === 'Other') return 1;
-    if (rb === 'Other') return -1;
-    if (hasStatic(a) !== hasStatic(b)) return hasStatic(a) ? -1 : 1;
-    return ra.localeCompare(rb);
-  });
+  return [...groups.entries()];
 }
 
 function styleSelect(sel) {
@@ -578,11 +578,11 @@ function resolvePending(result) {
   pending = null;
   show($('cmdMsg'), (result.ok ? 'Done: ' : 'Refused: ') + result.msg, result.ok ? 'ok' : 'bad');
   setButtons(false);
-  if (result.ok && pending === null && result.msg === 'settings applied') setDirty(false);
+  if (result.ok && result.msg === 'settings applied') setDirty(false);
 }
 async function sendCommand(cmd, args) {
   if (pending) return;
-  const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const nonce = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const command = { cmd, nonce, ts: Date.now() };
   if (args !== undefined) command.args = JSON.stringify(args);
   setButtons(true);
@@ -668,21 +668,16 @@ $('search').addEventListener('input', applyFilter);
   $(id).addEventListener('input', () => setDirty(true));
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden || !localStorage.getItem(K_REFRESH) || $('app').classList.contains('hidden')) return;
+  if (document.hidden || connected || !localStorage.getItem(K_REFRESH) || $('app').classList.contains('hidden')) return;
   startStream();
 });
 
+// Keep "reported Ns ago" and the live countdowns fresh without touching the form.
 setInterval(() => {
-  if (currentState && !$('app').classList.contains('hidden')) {
-    const keep = formDirty;
-    const box = $('stateBox');
-    const s = currentState;
-    const age = s.updatedAt ? Math.round((Date.now() - s.updatedAt) / 1000) : null;
-    const first = box.textContent.split('\n')[0];
-    if (age !== null) box.textContent = first + '\nPC last reported ' + (age < 90 ? age + 's' : Math.round(age / 60) + ' min') + ' ago';
-    formDirty = keep;
-    renderLive(s);
-  }
+  if (!currentState || $('app').classList.contains('hidden')) return;
+  const box = $('stateBox');
+  box.textContent = box.textContent.split('\n')[0] + '\n' + ageText(currentState);
+  renderLive(currentState);
 }, 15000);
 
 if (localStorage.getItem(K_REFRESH)) enterApp();
