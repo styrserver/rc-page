@@ -292,7 +292,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.5.8';
+const PAGE_VERSION = '1.5.9';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -559,10 +559,14 @@ function setupOptionsOf(s) {
 }
 
 /* ---------- rendering ---------- */
+function agoText(at) {
+  const age = Math.max(0, Math.round((nowMs() - at) / 1000));
+  return age < 90 ? age + 's' : Math.round(age / 60) + ' min';
+}
+// The PC only writes state when something changes, so its age says little. The heartbeat (every 20 s) shows the PC is alive.
 function ageText(s) {
-  if (!s.updatedAt) return '';
-  const age = Math.max(0, Math.round((nowMs() - s.updatedAt) / 1000));
-  return 'PC last reported ' + (age < 90 ? age + 's' : Math.round(age / 60) + ' min') + ' ago';
+  if (lastPresence && typeof lastPresence.at === 'number') return 'PC last seen ' + agoText(lastPresence.at) + ' ago';
+  return s.updatedAt ? 'PC last reported ' + agoText(s.updatedAt) + ' ago' : '';
 }
 
 function renderState(s) {
@@ -575,7 +579,8 @@ function renderState(s) {
   else if (s.raiding) { headline = 'Raiding: ' + (s.raid || 'unknown raid'); cls = 'ok'; }
   else if (s.automation) { headline = 'Automation on, waiting for a raid'; cls = 'warn'; }
   else { headline = 'Automation off, not raiding'; cls = 'dim'; }
-  const lines = [headline, ageText(s)].filter(Boolean);
+  const detail = s.raiding ? [typeof s.raidFloor === 'number' ? 'Floor ' + s.raidFloor : '', s.raidSetup ? 'Setup: ' + s.raidSetup : ''].filter(Boolean).join(' — ') : '';
+  const lines = [headline, detail, ageText(s)].filter(Boolean);
   show(box, lines.join('\n'), cls);
   const sig = formSig(s);
   if (!formDirty) {
@@ -882,7 +887,8 @@ async function sendCommand(cmd, args, meta) {
     timer: setTimeout(() => {
       pending = null;
       setButtons(false);
-      show($('cmdMsg'), (CMD_FAIL[cmd] ? CMD_FAIL[cmd] + ': no' : 'No') + ' answer from the PC. Is the game tab open and signed in?', 'bad');
+      const seen = lastPresence && typeof lastPresence.at === 'number' ? ' PC last seen ' + agoText(lastPresence.at) + ' ago.' : '';
+      show($('cmdMsg'), (CMD_FAIL[cmd] ? CMD_FAIL[cmd] + ': no' : 'No') + ' answer from the PC.' + seen + ' Is the game tab open and signed in?', 'bad');
     }, CMD_TIMEOUT_MS)
   };
   try {
