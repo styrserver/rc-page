@@ -145,6 +145,35 @@
   #dirty, .mod-dirty { font-size: 16px; }
   textarea { font: 12px/1.3 ui-monospace, Consolas, monospace; }
   @supports (-webkit-touch-callout: none) { input, select, textarea { font-size: 16px !important; } } /* iOS zooms on focus below 16px */
+
+  /* ---- usability ---- */
+  .conn-line { display: flex; gap: 4px; align-items: stretch; }
+  .conn-line .status { flex: 1 1 auto; }
+  .conn-line button { flex: none; }
+  #deviceForm { margin-top: 4px; }
+  #cmdMsg { margin-bottom: 3px; cursor: pointer; }
+  .auto-btn { flex: 1 1 auto; font-size: 18px; padding: 10px 9px; }
+  .auto-btn.on { background: #2f6f3e; box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 2px 0 #4f9a60; }
+  .auto-btn.off { background: #3e3e3e; color: var(--text); }
+  details.help { margin: 0 0 4px; }
+  details.help > summary { color: var(--dim); }
+  details.help .legend { margin-top: 3px; }
+  .raid.off .raid-ctl, .raid.off .more { display: none; }
+  .raid.off .raid-name { color: var(--dim); }
+  .tab.dirty::after { content: ' \2022'; color: var(--yellow); }
+  .mod-sum { cursor: pointer; }
+  .mod-sum .mod-state { flex: none; color: var(--dim); }
+  .mod-sum .mod-state.on { color: var(--green); }
+  .mod-bar button:disabled { opacity: .4; }
+  /* Finger-sized targets on touch screens */
+  @media (pointer: coarse) {
+    .check input, .raid-top input[type=checkbox], .mod-row input[type=checkbox] { width: 24px; height: 24px; }
+    .check, .raid-top, .mod-row { min-height: 40px; }
+    .mod-gear, .raid-ctl button { min-width: 40px; min-height: 36px; }
+    .raid-ctl select, .mod-row select { min-height: 36px; }
+    button { min-height: 38px; }
+    .tab { min-height: 40px; }
+  }
 </style>
 </head>
 <body>
@@ -156,44 +185,50 @@
     <label for="email">Email</label>
     <input id="email" type="email" autocomplete="username">
     <label for="password">Password</label>
-    <input id="password" type="password" autocomplete="current-password">
+    <div class="row">
+      <input id="password" type="password" autocomplete="current-password" style="flex:1 1 auto;width:auto">
+      <button id="pwToggle" type="button" style="flex:none" aria-label="Show password">Show</button>
+    </div>
     <div class="row" style="margin-top:10px"><button id="loginBtn" class="primary">Sign in</button></div>
     <div id="loginMsg" class="status bad hidden" style="margin-top:10px"></div>
   </section>
 
   <div id="app" class="hidden">
-    <section>
-      <h2>PC</h2>
-      <label for="device">Device name (same as on the PC)</label>
-      <div class="row">
-        <input id="device" type="text" autocomplete="off" style="flex:3 1 140px">
-        <button id="deviceBtn">Use</button>
-        <button id="logoutBtn">Sign out</button>
+    <section id="pcBox">
+      <!-- Connected: just the status line and Change. The name field shows when no PC is set or after Change. -->
+      <div class="conn-line">
+        <div id="conn" class="status dim">Connecting...</div>
+        <button id="changeBtn" type="button" class="hidden">Change</button>
       </div>
-      <div id="conn" class="status dim" style="margin-top:10px">Connecting...</div>
+      <div id="deviceForm">
+        <label for="device">Device name (shown in Mod Settings on the PC)</label>
+        <div class="row">
+          <input id="device" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:3 1 140px">
+          <button id="deviceBtn" class="primary" style="flex:none">Connect</button>
+        </div>
+      </div>
     </section>
 
-    <div id="cmdMsg" class="status hidden" style="margin-bottom:12px"></div>
+    <div id="cmdMsg" class="status hidden" role="status" title="Tap to hide"></div>
     <div id="tabBar" class="tabs"></div>
     <div id="tab-home">
     <section>
       <h2>Summary</h2>
       <div id="stateBox" class="status dim">No data yet. The PC must have the game open.</div>
       <div id="liveBox" class="status dim hidden" style="margin-top:8px"></div>
-      <div class="row" style="margin-top:10px">
-        <button id="onBtn" class="primary">Automation on</button>
-        <button id="offBtn" class="danger">Automation off</button>
-        <button id="refreshBtn">Refresh</button>
+      <div class="row" style="margin-top:6px">
+        <button id="autoBtn" class="auto-btn" disabled>Automation: ...</button>
+        <button id="refreshBtn" style="flex:none">Refresh</button>
       </div>
     </section>
+    <section id="modSummary" class="hidden"><h2>Mods</h2><div id="modSummaryList"></div></section>
     <section>
       <details id="logDetails">
-        <summary>Log</summary>
+        <summary>Log and account</summary>
         <pre id="logBox" class="status dim" style="margin-top:8px;max-height:260px;overflow:auto;font-size:12px"></pre>
-        <div class="row" style="margin-top:8px"><button id="logCopy">Copy log</button></div>
+        <div class="row" style="margin-top:8px"><button id="logCopy">Copy log</button><button id="logoutBtn">Sign out</button></div>
       </details>
     </section>
-    <section id="modSummary" class="hidden"><h2>Mods</h2><div id="modSummaryList"></div></section>
     </div>
     <div id="tab-mods"></div>
     <div id="tab-raid">
@@ -208,17 +243,21 @@
 
     <section>
       <h2>Raid map list</h2>
-      <p class="legend">
-        <b class="h">High</b> never yields. <b class="m">Medium</b> yields to High, never to Better Tasker.
-        <b class="l">Low</b> yields to Medium/High and Better Tasker.<br>
-        Auto-10 / Auto-15: starts at floor 1, advances on victory up to 10 or 15, resets to 0 after 10 defeats in a row.
-      </p>
+      <details class="help">
+        <summary>What do priority and floor mean?</summary>
+        <p class="legend">
+          <b class="h">High</b> never yields. <b class="m">Medium</b> yields to High, never to Better Tasker.
+          <b class="l">Low</b> yields to Medium/High and Better Tasker.<br>
+          Auto-10 / Auto-15: starts at floor 1, advances on victory up to 10 or 15, resets to 0 after 10 defeats in a row.<br>
+          Priority and floor show once a raid is checked.
+        </p>
+      </details>
       <input id="search" type="search" placeholder="Filter raids" autocomplete="off">
       <div id="raidList"></div>
       <div id="raidEmpty" class="dim hidden" style="margin-top:10px">No raids to show yet.</div>
       <div class="row" style="margin-top:12px">
-        <button id="allBtn" class="primary">Select all</button>
-        <button id="noneBtn" class="danger">Select none</button>
+        <button id="allBtn">Select all</button>
+        <button id="noneBtn">Select none</button>
       </div>
     </section>
 
@@ -230,7 +269,7 @@
 <div id="applyBar" class="hidden">
   <div class="inner">
     <span id="dirty"></span>
-    <button id="resetBtn">Reload</button>
+    <button id="resetBtn">Undo changes</button>
     <button id="applyBtn" class="primary">Apply to PC</button>
   </div>
 </div>
@@ -245,7 +284,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.5.6';
+const PAGE_VERSION = '1.5.7';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -305,6 +344,23 @@ function show(el, text, cls) {
   el.textContent = text;
   el.className = 'status ' + (cls || '');
   if (LOGGED.has(el.id)) plog(el.id + ': ' + text);
+  if (el.id === 'conn') updatePcBox();
+}
+// The name field only shows while no PC is set, or after Change; otherwise one status line + Change.
+let changeOpen = false;
+function updatePcBox() {
+  const has = !!device();
+  $('deviceForm').classList.toggle('hidden', has && !changeOpen);
+  $('changeBtn').classList.toggle('hidden', !has);
+  $('changeBtn').textContent = changeOpen ? 'Cancel' : 'Change';
+}
+// Success messages go away by themselves; errors stay until tapped.
+let cmdHideTimer = null;
+function flashCmd(text, cls) {
+  const box = $('cmdMsg');
+  show(box, text, cls);
+  clearTimeout(cmdHideTimer);
+  if (cls === 'ok') cmdHideTimer = setTimeout(() => { if (box.textContent === text) box.classList.add('hidden'); }, 3000);
 }
 
 /* ---------- auth ---------- */
@@ -396,7 +452,7 @@ async function streamLoop(gen) {
       show($('conn'), 'Connected to "' + device() + '"', 'ok');
       armIdle(ctrl);
       fetchNode();
-      if (!synced) sendCommand('getState');
+      if (!synced) sendCommand('getState', undefined, { auto: true });
       const reader = res.body.getReader(), dec = new TextDecoder();
       let buf = '';
       while (alive()) {
@@ -503,6 +559,7 @@ function ageText(s) {
 
 function renderState(s) {
   renderConfigs(s);
+  renderAutoBtn(s);
   const box = $('stateBox');
   if (!s) { show(box, 'No data yet. The PC must have the game open.', 'dim'); return; }
   let headline, cls;
@@ -519,6 +576,17 @@ function renderState(s) {
     refreshRaidListKeepingEdits(s);
   }
   renderLive(s);
+}
+
+// One switch that shows the current state and flips it.
+function renderAutoBtn(s) {
+  const btn = $('autoBtn');
+  const known = !!s && s.coreActive !== false && typeof s.automation === 'boolean';
+  btn.classList.toggle('on', known && s.automation);
+  btn.classList.toggle('off', !(known && s.automation));
+  btn.textContent = !known ? 'Automation: unknown' : s.automation ? 'Automation: ON  (tap to turn off)' : 'Automation: OFF  (tap to turn on)';
+  btn.dataset.next = known ? String(!s.automation) : '';
+  btn.disabled = !known || !!pending;
 }
 
 const liveOf = (s) => {
@@ -586,9 +654,16 @@ function refreshRaidListKeepingEdits(s) {
   restoreRows(snap);
 }
 
+// The Apply bar only shows while there is something to apply; the tab gets a dot meanwhile.
 function setDirty(on) {
   formDirty = on;
   $('dirty').textContent = on ? 'Unsaved changes' : '';
+  $('applyBar').classList.toggle('hidden', !on);
+  markTab('raid', on);
+}
+function markTab(id, on) {
+  const tab = document.querySelector('#tabBar .tab[data-tab="' + id + '"]');
+  if (tab) tab.classList.toggle('dirty', !!on);
 }
 
 function fillOptions(select, values, selected) {
@@ -609,7 +684,6 @@ function fillForm(s) {
   $('fasterAutoplay').checked = !!st.fasterAutoplay;
   $('enableDragonPlant').checked = !!st.enableDragonPlant;
   buildRaidList(st, catalogOf(s), setups);
-  $('applyBar').classList.remove('hidden');
   lastFormSig = formSig(s);
 }
 
@@ -659,7 +733,8 @@ function buildRaidRow(c, st, on, setups, isNew) {
   const top = document.createElement('div'); top.className = 'raid-top';
   const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = on; cb.className = 'js-on';
   const name = document.createElement('span'); name.className = 'raid-name'; name.textContent = c.n;
-  name.addEventListener('click', () => { cb.checked = !cb.checked; setDirty(true); });
+  name.addEventListener('click', () => { cb.checked = !cb.checked; row.classList.toggle('off', !cb.checked); setDirty(true); });
+  row.classList.toggle('off', !on); // priority and floor only for raids that are checked
   top.append(cb, name);
   if (c.e) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'Event'; top.appendChild(b); }
   if (isNew) { const n = document.createElement('span'); n.className = 'live'; n.textContent = 'NEW'; top.appendChild(n); }
@@ -670,7 +745,7 @@ function buildRaidRow(c, st, on, setups, isNew) {
 
   const ctl = document.createElement('div'); ctl.className = 'raid-ctl';
   const prio = document.createElement('select'); prio.className = 'js-prio';
-  [['low', 'Low Priority'], ['medium', 'Medium Priority'], ['high', 'High Priority']].forEach(([v, t]) => {
+  [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']].forEach(([v, t]) => {
     const o = document.createElement('option'); o.value = v; o.textContent = t; prio.appendChild(o);
   });
   const savedPrio = st.raidPriorities && st.raidPriorities[c.n];
@@ -703,7 +778,7 @@ function buildRaidRow(c, st, on, setups, isNew) {
   refreshCustom();
   moreBtn.addEventListener('click', () => more.classList.toggle('hidden'));
   prio.addEventListener('change', () => styleSelect(prio));
-  row.addEventListener('input', () => { refreshCustom(); setDirty(true); });
+  row.addEventListener('input', () => { refreshCustom(); row.classList.toggle('off', !cb.checked); setDirty(true); });
   row.append(top, ctl, more);
   return row;
 }
@@ -755,9 +830,10 @@ function collectSettings() {
 
 /* ---------- commands ---------- */
 function setButtons(busy) {
-  ['onBtn', 'offBtn', 'refreshBtn'].forEach((id) => { $(id).disabled = busy; });
+  $('refreshBtn').disabled = busy;
+  $('autoBtn').disabled = busy || !$('autoBtn').dataset.next;
   $('applyBtn').disabled = busy || !synced;
-  document.querySelectorAll('.mod-apply').forEach((b) => { b.disabled = busy || !synced; });
+  document.querySelectorAll('.mod-apply').forEach((b) => { b.disabled = busy || !synced || !modDirty[b.dataset.mod]; });
 }
 function resolvePending(result) {
   if (!pending) return;
@@ -765,7 +841,9 @@ function resolvePending(result) {
   const meta = pending.meta;
   if (pending.cmd === 'getState' && result.ok) synced = true;
   pending = null;
-  show($('cmdMsg'), (result.ok ? 'Done: ' : 'Refused: ') + result.msg, result.ok ? 'ok' : 'bad');
+  // The automatic refresh on connect says nothing when it works.
+  if (meta && meta.auto && result.ok) $('cmdMsg').classList.add('hidden');
+  else flashCmd((result.ok ? 'Done: ' : 'Refused: ') + result.msg, result.ok ? 'ok' : 'bad');
   setButtons(false);
   if (result.ok && result.msg === 'settings applied') setDirty(false);
   if (result.ok && meta && meta.mod) setModDirty(meta.mod, false);
@@ -823,7 +901,12 @@ const modPanel = (id) => document.querySelector('#tab-mods .mod-panel[data-mod="
 
 function setModDirty(id, on) {
   modDirty[id] = !!on;
+  markTab(id, on);
   const panel = modPanel(id);
+  if (panel) {
+    panel.querySelector('.mod-apply').disabled = !on || !synced || !!pending;
+    panel.querySelector('.mod-reload').textContent = on ? 'Undo changes' : 'Refresh';
+  }
   if (panel) panel.querySelector('.mod-dirty').textContent = on ? 'Unsaved changes' : '';
 }
 
@@ -853,6 +936,8 @@ function buildTabBar(ids) {
     bar.append(b);
   });
   bar.classList.remove('hidden');
+  markTab('raid', formDirty);
+  ids.forEach((id) => markTab(id, modDirty[id]));
   if (activeTab !== 'home' && activeTab !== 'raid' && !ids.includes(activeTab)) activeTab = 'home';
 }
 
@@ -955,8 +1040,8 @@ function filterBox(rows) {
   return filter;
 }
 function allNoneBar(rows, wrap) {
-  const all = mk('button', { type: 'button', textContent: 'Select all', className: 'primary' });
-  const none = mk('button', { type: 'button', textContent: 'Select none', className: 'danger' });
+  const all = mk('button', { type: 'button', textContent: 'Select all' });
+  const none = mk('button', { type: 'button', textContent: 'Select none' });
   const setVisible = (on) => {
     rows.querySelectorAll('.mod-item:not(.hidden) .mod-check:not(:disabled)').forEach((b) => { b.checked = on; b.closest('.mod-row').classList.toggle('off', !on); });
     wrap.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1197,14 +1282,23 @@ function fillPanel(modId) {
   body.textContent = '';
   (mod.schema || []).forEach((field) => {
     if (!field || typeof field !== 'object') return;
-    if (field.type === 'heading') { body.append(mk('div', { className: 'region', textContent: field.label || '' })); return; }
+    if (field.type === 'heading') {
+      // "Title (explanation)" becomes a short heading with the explanation as a grey line under it.
+      const m = /^(.+?)\s*\((.+)\)$/.exec(String(field.label || ''));
+      body.append(mk('div', { className: 'region', textContent: m ? m[1] : (field.label || '') }));
+      if (m) body.append(mk('div', { className: 'field-note', textContent: m[2].replace(/\bgear\b/g, '⚙') }));
+      return;
+    }
     if (typeof field.key !== 'string' || field.type === 'json') return;
     const node = buildField(modId, field, mod.config);
     if (node) body.append(node);
   });
   // A heading with nothing under it (its fields were hidden, e.g. raw JSON of an older PC build) is dropped.
   [...body.children].forEach((el) => {
-    if (el.classList.contains('region') && (!el.nextElementSibling || el.nextElementSibling.classList.contains('region'))) el.remove();
+    if (!el.classList.contains('region')) return;
+    const note = el.nextElementSibling && el.nextElementSibling.classList.contains('field-note') && !el.nextElementSibling.dataset.key ? el.nextElementSibling : null;
+    const next = (note || el).nextElementSibling;
+    if (!next || next.classList.contains('region')) { el.remove(); if (note) note.remove(); }
   });
   modSig[modId] = JSON.stringify([mod.schema, mod.config]);
   setModDirty(modId, false);
@@ -1213,8 +1307,9 @@ function fillPanel(modId) {
 function createPanel(modId) {
   const panel = mk('section', { className: 'mod-panel hidden' });
   panel.dataset.mod = modId;
-  const apply = mk('button', { className: 'primary mod-apply', textContent: 'Apply to PC', disabled: !synced || !!pending });
-  const reload = mk('button', { textContent: 'Reload' });
+  const apply = mk('button', { className: 'primary mod-apply', textContent: 'Apply to PC', disabled: true });
+  apply.dataset.mod = modId;
+  const reload = mk('button', { className: 'mod-reload', textContent: 'Refresh' });
   const msg = mk('div', { className: 'status hidden', style: 'margin-top:10px' });
   msg.dataset.role = 'msg'; // show() rewrites className, so the box is found by attribute
   panel.append(
@@ -1307,18 +1402,39 @@ new MutationObserver(() => {
   if (activeTab === 'home' || activeTab === 'raid') return;
   const panel = modPanel(activeTab);
   const src = $('cmdMsg');
-  if (!panel || src.classList.contains('hidden')) return;
-  show(panel.querySelector('[data-role="msg"]'), src.textContent, /\bok\b/.test(src.className) ? 'ok' : /\bbad\b/.test(src.className) ? 'bad' : 'dim');
+  if (!panel) return;
+  const msg = panel.querySelector('[data-role="msg"]');
+  if (src.classList.contains('hidden')) { msg.classList.add('hidden'); return; } // the message timed out or was tapped away
+  show(msg, src.textContent, /\bok\b/.test(src.className) ? 'ok' : /\bbad\b/.test(src.className) ? 'bad' : 'dim');
 }).observe($('cmdMsg'), { childList: true, characterData: true, subtree: true, attributes: true });
 
-// Summary tab: one row per mod tab, with a button that opens it.
+// A mod's headline state for the Summary tab: its first select (shown by its label) or else its first checkbox.
+function modHeadline(mod) {
+  const schema = Array.isArray(mod.schema) ? mod.schema : [];
+  const cfg = mod.config || {};
+  const sel = schema.find((f) => f && f.type === 'select' && typeof f.key === 'string');
+  const bool = schema.find((f) => f && f.type === 'bool' && typeof f.key === 'string');
+  if (sel) {
+    const i = (sel.options || []).map(String).indexOf(String(cfg[sel.key] ?? ''));
+    const text = i >= 0 && sel.optionLabels && sel.optionLabels[i] !== undefined ? sel.optionLabels[i] : String(cfg[sel.key] ?? '');
+    return { text: text || 'Off', on: !/^(off|disabled|)$/i.test(String(cfg[sel.key] ?? '')) };
+  }
+  if (bool) return { text: cfg[bool.key] ? 'On' : 'Off', on: !!cfg[bool.key] };
+  return { text: '', on: false };
+}
+
+// Summary tab: one row per mod with its current state; tapping the row opens the mod's tab.
 function renderModSummary(ids) {
   const list = $('modSummaryList');
   list.textContent = '';
   ids.forEach((id) => {
-    const open = mk('button', { textContent: 'Open' });
-    open.addEventListener('click', () => selectTab(id));
-    list.append(mk('div', { className: 'mod-row' }, mk('label', { textContent: String(modConfigs[id].title || id).slice(0, 30) }), open));
+    const head = modHeadline(modConfigs[id]);
+    const row = mk('div', { className: 'mod-row mod-sum' },
+      mk('label', { textContent: String(modConfigs[id].title || id).slice(0, 30) }),
+      mk('span', { className: 'mod-state' + (head.on ? ' on' : ''), textContent: head.text }),
+      mk('button', { type: 'button', textContent: 'Open' }));
+    row.addEventListener('click', () => selectTab(id));
+    list.append(row);
   });
   $('modSummary').classList.toggle('hidden', !ids.length);
 }
@@ -1393,6 +1509,7 @@ async function enterApp() {
   setDirty(false);
   renderState(null);
   if (!device()) { show($('conn'), 'Enter the device name shown in Mod Settings.', 'dim'); return; }
+  changeOpen = false;
   show($('conn'), 'Checking the PC...', 'dim');
   try {
     if (!(await probeDevice(device()))) { pcGone('PC not connected'); return; }
@@ -1412,7 +1529,7 @@ $('loginBtn').addEventListener('click', async () => {
     enterApp();
   } catch (e) {
     show($('loginMsg'), 'Sign-in failed: ' + e.message, 'bad');
-  } finally { btn.disabled = false; $('password').value = ''; }
+  } finally { btn.disabled = false; $('password').value = ''; $('password').type = 'password'; $('pwToggle').textContent = 'Show'; }
 });
 $('logoutBtn').addEventListener('click', () => signOut());
 $('deviceBtn').addEventListener('click', async () => {
@@ -1427,23 +1544,44 @@ $('deviceBtn').addEventListener('click', async () => {
   } finally { btn.disabled = false; }
   stopStream();
   localStorage.setItem(K_DEVICE, v);
+  changeOpen = false;
   currentState = null; setDirty(false);
   lastFormSig = ''; lastCatalogSig = ''; knownRaids = new Set();
   $('raidList').textContent = '';
   renderState(null);
   startStream();
 });
-$('onBtn').addEventListener('click', () => sendCommand('setAutomation', { enabled: true }));
-$('offBtn').addEventListener('click', () => sendCommand('setAutomation', { enabled: false }));
+$('autoBtn').addEventListener('click', () => {
+  const next = $('autoBtn').dataset.next;
+  if (next) sendCommand('setAutomation', { enabled: next === 'true' });
+});
+$('cmdMsg').addEventListener('click', () => $('cmdMsg').classList.add('hidden'));
+$('changeBtn').addEventListener('click', () => {
+  changeOpen = !changeOpen;
+  if (changeOpen) $('device').value = device();
+  // Cancel: a failed check of another name must not stay on the line while the old PC is still connected.
+  else if (connected) show($('conn'), 'Connected to "' + device() + '"', 'ok');
+  updatePcBox();
+  if (changeOpen) $('device').focus();
+});
+$('device').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('deviceBtn').click(); });
+['email', 'password'].forEach((id) => $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn').click(); }));
+$('pwToggle').addEventListener('click', () => {
+  const pw = $('password');
+  const showing = pw.type === 'text';
+  pw.type = showing ? 'password' : 'text';
+  $('pwToggle').textContent = showing ? 'Show' : 'Hide';
+  $('pwToggle').setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+});
 $('refreshBtn').addEventListener('click', () => sendCommand('getState'));
 $('applyBtn').addEventListener('click', () => sendCommand('setSettings', { settings: collectSettings() }));
 $('resetBtn').addEventListener('click', () => { setDirty(false); if (currentState) fillForm(currentState); sendCommand('getState'); });
 $('allBtn').addEventListener('click', () => {
-  document.querySelectorAll('#raidList .raid:not(.hidden) .js-on').forEach((cb) => { cb.checked = true; });
+  document.querySelectorAll('#raidList .raid:not(.hidden) .js-on').forEach((cb) => { cb.checked = true; cb.closest('.raid').classList.remove('off'); });
   setDirty(true);
 });
 $('noneBtn').addEventListener('click', () => {
-  document.querySelectorAll('#raidList .raid:not(.hidden) .js-on').forEach((cb) => { cb.checked = false; });
+  document.querySelectorAll('#raidList .raid:not(.hidden) .js-on').forEach((cb) => { cb.checked = false; cb.closest('.raid').classList.add('off'); });
   setDirty(true);
 });
 $('search').addEventListener('input', applyFilter);
