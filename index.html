@@ -16,7 +16,7 @@
     --bg: #141414; --panel: #1e1e1e; --line: #3a3a3a; --dim: #8a8a8a;
   }
   * { box-sizing: border-box; }
-  html, body { touch-action: manipulation; }
+  html, body { touch-action: manipulation; overscroll-behavior-y: none; }
   body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: var(--bg); color: #e6e6e6; }
   main { max-width: 680px; margin: 0 auto; padding: 14px 14px 90px; }
   header { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; }
@@ -174,13 +174,16 @@
   :root { --dock-h: 96px; }
   main { padding-bottom: calc(var(--dock-h) + 12px); }
   #dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: #151515; padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -1px 0 #0c0c0c; }
-  #dock .tabs { margin: 0; padding: 3px 6px; gap: 2px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity;
+  #dock .tabs { margin: 0; padding: 3px 6px; gap: 2px; overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; scrollbar-width: none; scroll-snap-type: x proximity;
     -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
   #dock .tabs.at-end { -webkit-mask-image: none; mask-image: none; }
   #dock .tabs::-webkit-scrollbar { display: none; }
   #dock .tab { flex: 1 0 auto; scroll-snap-align: center; white-space: nowrap; text-align: center; box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 2px 0 #5c5c5c; }
   #dock .tab.active { box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 2px 0 var(--accent); }
   .mod-bar { bottom: var(--dock-h); }
+  #moreMenu { position: absolute; right: 6px; bottom: 100%; margin-bottom: 2px; min-width: 200px; max-width: calc(100% - 12px); max-height: 60vh; overflow-y: auto; background: #151515; box-shadow: inset 0 0 0 1px #0c0c0c, 0 0 0 1px #3c3c3c; padding: 3px; display: flex; flex-direction: column; gap: 2px; }
+  #moreMenu.hidden { display: none !important; }
+  #moreMenu .tab { text-align: left; }
   #stick { padding: 4px 0 2px; }
   #stick header { margin: 0 0 3px; }
   #stick header img { width: 24px; height: 24px; }
@@ -298,6 +301,7 @@
     <button id="applyBtn" class="primary">Apply to PC</button>
   </div>
 </div>
+  <div id="moreMenu" class="hidden"></div>
   <div id="tabBar" class="tabs" role="tablist"></div>
 </nav>
 
@@ -311,7 +315,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.6.0';
+const PAGE_VERSION = '1.6.1';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -694,8 +698,9 @@ function setDirty(on) {
   markTab('raid', on);
 }
 function markTab(id, on) {
-  const tab = document.querySelector('#tabBar .tab[data-tab="' + id + '"]');
+  const tab = document.querySelector('#dock .tab[data-tab="' + id + '"]');
   if (tab) tab.classList.toggle('dirty', !!on);
+  syncMore();
 }
 
 function fillOptions(select, values, selected) {
@@ -952,9 +957,10 @@ function selectTab(id) {
   $('tab-home').classList.toggle('hidden', id !== 'home');
   $('tab-raid').classList.toggle('hidden', id !== 'raid');
   document.querySelectorAll('#tab-mods .mod-panel').forEach((p) => p.classList.toggle('hidden', p.dataset.mod !== id));
-  document.querySelectorAll('#tabBar .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === id));
+  document.querySelectorAll('#dock .tab[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === id));
+  syncMore();
   document.body.classList.toggle('mod-tab', id !== 'raid');
-  const on = document.querySelector('#tabBar .tab.active');
+  const on = document.querySelector('#tabBar .tab.active');  // the More button when a mod tab is open
   if (on && on.scrollIntoView) on.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
@@ -967,6 +973,18 @@ const syncDock = () => {
 if (window.ResizeObserver) new ResizeObserver(syncDock).observe(dockEl);
 tabBarEl.addEventListener('scroll', syncDock, { passive: true });
 
+// More button mirrors the open mod tab (name, active) and any unsaved mod change (dot).
+function syncMore() {
+  const btn = $('moreBtn');
+  if (!btn) return;
+  const inMenu = document.querySelector('#moreMenu .tab.active');
+  btn.classList.toggle('active', !!inMenu);
+  btn.classList.toggle('dirty', !!document.querySelector('#moreMenu .tab.dirty'));
+  btn.textContent = (inMenu ? inMenu.textContent.slice(0, 14) : 'More') + ' \u25B4';
+}
+function closeMore() { $('moreMenu').classList.add('hidden'); }
+document.addEventListener('click', (e) => { if (!(e.target.closest && e.target.closest('#dock'))) closeMore(); });
+
 function buildTabBar(ids) {
   const bar = $('tabBar');
   const wanted = ['home', 'raid', ...ids].join(',');
@@ -978,14 +996,21 @@ function buildTabBar(ids) {
     b.dataset.tab = id;
     bar.append(b);
   });
+  // One mod fits in the bar; more go behind a "More" button that opens a list above the dock.
+  const menu = $('moreMenu');
+  menu.textContent = '';
+  menu.classList.add('hidden');
+  const target = ids.length > 1 ? menu : bar;
   ids.forEach((id) => {
     const b = mk('button', { className: 'tab', textContent: String(modConfigs[id].title || id).slice(0, 30) });
     b.dataset.tab = id;
-    bar.append(b);
+    target.append(b);
   });
+  if (target === menu) bar.append(mk('button', { className: 'tab', id: 'moreBtn', textContent: 'More \u25B4' }));
   bar.classList.remove('hidden');
   markTab('raid', formDirty);
   ids.forEach((id) => markTab(id, modDirty[id]));
+  syncMore();
   if (activeTab !== 'home' && activeTab !== 'raid' && !ids.includes(activeTab)) activeTab = 'home';
 }
 
@@ -1520,9 +1545,12 @@ $('logCopy').addEventListener('click', async () => {
   catch (_) { $('logBox').textContent = logLines.join('\n'); $('logCopy').textContent = 'Select text to copy'; }
   setTimeout(() => { $('logCopy').textContent = 'Copy log'; }, 2000);
 });
-$('tabBar').addEventListener('click', (e) => {
+$('dock').addEventListener('click', (e) => {
   const tab = e.target.closest && e.target.closest('.tab');
-  if (tab) selectTab(tab.dataset.tab);
+  if (!tab) return;
+  if (tab.id === 'moreBtn') { $('moreMenu').classList.toggle('hidden'); return; }
+  closeMore();
+  if (tab.dataset.tab) selectTab(tab.dataset.tab);
 });
 
 /* ---------- session ---------- */
