@@ -98,7 +98,11 @@
   @font-face { font-family: BAPixel; src: url(https://bestiaryarena.com/_next/static/media/b325803973a1080a-s.p.woff2) format("woff2"); font-display: swap; }
   :root { --bg: #1b1b1b; --panel: #2a2a2a; --pressed: #202020; --field: #363636; --line: #4a4a4a; --text: #c0c0c0; --bright: #f4f4f4; --dim: #909090; --accent: #ffe066; }
   body { font: 16px/1.2 BAPixel, system-ui, sans-serif; color: var(--text); -webkit-font-smoothing: none; }
-  main { padding: 6px 6px 70px; }
+  main { padding: 0 6px 70px; }
+  #stick { position: sticky; top: 0; z-index: 20; background: var(--bg); padding: 6px 0 2px; margin-bottom: 3px; }
+  #stick #pcBox, #stick #cmdMsg { margin-bottom: 3px; }
+  #stick .tabs { margin: 0; }
+  #cmdMsg.ok { color: var(--green); } #cmdMsg.bad { color: #ff8a8a; }
   header { margin: 0 0 6px; gap: 8px; }
   header img { width: 32px; height: 32px; }
   h1 { font-size: 20px; color: var(--bright); letter-spacing: 1px; word-spacing: -3px; }
@@ -178,22 +182,9 @@
 </head>
 <body>
 <main>
+  <div id="stick">
   <header><img src="icon-128.png" alt="" width="48" height="48"><h1>SuperMod Remote</h1></header>
-
-  <section id="loginBox">
-    <h2>Sign in</h2>
-    <label for="email">Email</label>
-    <input id="email" type="email" autocomplete="username">
-    <label for="password">Password</label>
-    <div class="row">
-      <input id="password" type="password" autocomplete="current-password" style="flex:1 1 auto;width:auto">
-      <button id="pwToggle" type="button" style="flex:none" aria-label="Show password">Show</button>
-    </div>
-    <div class="row" style="margin-top:10px"><button id="loginBtn" class="primary">Sign in</button></div>
-    <div id="loginMsg" class="status bad hidden" style="margin-top:10px"></div>
-  </section>
-
-  <div id="app" class="hidden">
+  <div id="appTop" class="hidden">
     <section id="pcBox">
       <!-- Connected: just the status line and Change. The name field shows when no PC is set or after Change. -->
       <div class="conn-line">
@@ -211,6 +202,23 @@
 
     <div id="cmdMsg" class="status hidden" role="status" title="Tap to hide"></div>
     <div id="tabBar" class="tabs"></div>
+  </div>
+  </div>
+
+  <section id="loginBox">
+    <h2>Sign in</h2>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username">
+    <label for="password">Password</label>
+    <div class="row">
+      <input id="password" type="password" autocomplete="current-password" style="flex:1 1 auto;width:auto">
+      <button id="pwToggle" type="button" style="flex:none" aria-label="Show password">Show</button>
+    </div>
+    <div class="row" style="margin-top:10px"><button id="loginBtn" class="primary">Sign in</button></div>
+    <div id="loginMsg" class="status bad hidden" style="margin-top:10px"></div>
+  </section>
+
+  <div id="app" class="hidden">
     <div id="tab-home">
     <section>
       <h2>Summary</h2>
@@ -835,15 +843,19 @@ function setButtons(busy) {
   $('applyBtn').disabled = busy || !synced;
   document.querySelectorAll('.mod-apply').forEach((b) => { b.disabled = busy || !synced || !modDirty[b.dataset.mod]; });
 }
+const CMD_BUSY = { setSettings: 'Saving...', setConfig: 'Saving...', setAutomation: 'Switching automation...', getState: 'Refreshing...' };
+const CMD_DONE = { setSettings: 'Saved', setConfig: 'Saved', setAutomation: 'Automation updated', getState: 'Refreshed' };
+const CMD_FAIL = { setSettings: 'Not saved', setConfig: 'Not saved', setAutomation: 'Not changed', getState: 'Refresh failed' };
 function resolvePending(result) {
   if (!pending) return;
   clearTimeout(pending.timer);
   const meta = pending.meta;
+  const cmdName = pending.cmd;
   if (pending.cmd === 'getState' && result.ok) synced = true;
   pending = null;
   // The automatic refresh on connect says nothing when it works.
   if (meta && meta.auto && result.ok) $('cmdMsg').classList.add('hidden');
-  else flashCmd((result.ok ? 'Done: ' : 'Refused: ') + result.msg, result.ok ? 'ok' : 'bad');
+  else flashCmd(result.ok ? (CMD_DONE[cmdName] || 'Done') + (result.msg ? ': ' + result.msg : '') : (CMD_FAIL[cmdName] || 'Refused') + ': ' + result.msg, result.ok ? 'ok' : 'bad');
   setButtons(false);
   if (result.ok && result.msg === 'settings applied') setDirty(false);
   if (result.ok && meta && meta.mod) setModDirty(meta.mod, false);
@@ -862,7 +874,7 @@ async function sendCommand(cmd, args, meta) {
     try { await syncClock(); } catch (_) { /* the write below reports a dead session */ }
     command.ts = nowMs();
   }
-  show($('cmdMsg'), 'Sent, waiting for the PC...', 'dim');
+  show($('cmdMsg'), CMD_BUSY[cmd] || 'Sent, waiting for the PC...', 'dim');
   pending = {
     nonce,
     cmd,
@@ -870,14 +882,14 @@ async function sendCommand(cmd, args, meta) {
     timer: setTimeout(() => {
       pending = null;
       setButtons(false);
-      show($('cmdMsg'), 'No answer from the PC. Is the game tab open and signed in?', 'bad');
+      show($('cmdMsg'), (CMD_FAIL[cmd] ? CMD_FAIL[cmd] + ': no' : 'No') + ' answer from the PC. Is the game tab open and signed in?', 'bad');
     }, CMD_TIMEOUT_MS)
   };
   try {
     await db('PUT', 'command', command);
   } catch (e) {
     clearTimeout(pending.timer); pending = null; setButtons(false);
-    show($('cmdMsg'), 'Send failed: ' + e.message, 'bad');
+    show($('cmdMsg'), (CMD_FAIL[cmd] || 'Send failed') + ': ' + e.message, 'bad');
   }
 }
 
@@ -1481,6 +1493,7 @@ $('tabBar').addEventListener('click', (e) => {
 function showApp(on) {
   $('loginBox').classList.toggle('hidden', on);
   $('app').classList.toggle('hidden', !on);
+  $('appTop').classList.toggle('hidden', !on);
   if (!on) $('applyBar').classList.add('hidden');
 }
 // A hidden tab keeps no stream open (battery, data); coming back reconnects and reads the node once.
