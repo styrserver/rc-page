@@ -184,6 +184,8 @@
   #moreMenu { position: absolute; right: 6px; bottom: 100%; margin-bottom: 2px; min-width: 200px; max-width: calc(100% - 12px); max-height: 60vh; overflow-y: auto; background: #151515; box-shadow: inset 0 0 0 1px #0c0c0c, 0 0 0 1px #3c3c3c; padding: 3px; display: flex; flex-direction: column; gap: 2px; }
   .stat-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid #262626; }
   .stat-row b { font-weight: normal; color: var(--bright); text-align: right; }
+  details.list-fold > summary { padding: 4px 0; }
+  .field-note.warn { color: var(--yellow); }
   #moreMenu.hidden { display: none !important; }
   #moreMenu .tab { text-align: left; }
   #stick { padding: 4px 0 2px; }
@@ -317,7 +319,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.6.2';
+const PAGE_VERSION = '1.6.3';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -1173,7 +1175,28 @@ function fieldBoolMap(field, value, config) {
     states.set(item.id, st);
     rows.append(box);
   });
-  wrap.append(filterBox(rows), rows, allNoneBar(rows, wrap));
+  // Long lists sit in a fold with a count; schema field.maxOn caps how many can be checked (Daycare queue).
+  const maxOn = Number.isFinite(field.maxOn) ? field.maxOn : 0;
+  const total = states.size;
+  const fold = mk('details', { className: 'list-fold' });
+  fold.open = total <= 30;
+  const sum = mk('summary');
+  const limitNote = mk('div', { className: 'field-note warn hidden' });
+  const checkedBoxes = () => [...states.values()].map((st) => st.cb).filter((b) => b.checked);
+  const updateSum = () => { sum.textContent = checkedBoxes().length + ' of ' + total + ' selected' + (maxOn ? ' (max ' + maxOn + ')' : ''); };
+  wrap.addEventListener('change', (e) => {
+    if (maxOn && checkedBoxes().length > maxOn) {
+      const isBox = e.target && e.target.classList && e.target.classList.contains('mod-check');
+      const over = isBox ? [e.target] : checkedBoxes().slice(maxOn);
+      over.forEach((b) => { b.checked = false; b.closest('.mod-row').classList.add('off'); });
+      limitNote.textContent = 'Limit is ' + maxOn + ' selected; the rest were left off.';
+      limitNote.classList.remove('hidden');
+    } else limitNote.classList.add('hidden');
+    updateSum();
+  });
+  updateSum();
+  fold.append(sum, filterBox(rows), rows, limitNote, allNoneBar(rows, wrap));
+  wrap.append(fold);
   wrap.collect = (out) => {
     const bools = {}, floors = {}, ov = detail ? { ...detailMap } : null;
     states.forEach((st, id) => {
@@ -1478,6 +1501,17 @@ function applyMod(modId) {
   for (const field of mod.schema || []) {
     if (field && field.type === 'json' && typeof config[field.key] === 'string') {
       try { JSON.parse(config[field.key]); } catch (_) { modMessage(modId, (field.label || field.key) + ': not valid JSON', 'bad'); return; }
+    }
+  }
+  for (const field of mod.schema || []) {
+    if (!field || field.type !== 'number' || typeof field.key !== 'string') continue;
+    const n = config[field.key], label = field.label || field.key;
+    if (!Number.isInteger(n) || (Number.isFinite(field.min) && n < field.min) || (Number.isFinite(field.max) && n > field.max)) {
+      modMessage(modId, label + ': enter a whole number from ' + field.min + ' to ' + field.max, 'bad'); return;
+    }
+    if (field.notAbove && Number.isFinite(config[field.notAbove]) && n > config[field.notAbove]) {
+      const other = (mod.schema.find((f) => f && f.key === field.notAbove) || {}).label || field.notAbove;
+      modMessage(modId, label + ' cannot be above "' + other + '"', 'bad'); return;
     }
   }
   if (JSON.stringify(config).length > 55000) { modMessage(modId, 'Config too large to send', 'bad'); return; }
