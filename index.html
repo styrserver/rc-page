@@ -182,6 +182,8 @@
   #dock .tab.active { box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 2px 0 var(--accent); }
   .mod-bar { bottom: var(--dock-h); }
   #moreMenu { position: absolute; right: 6px; bottom: 100%; margin-bottom: 2px; min-width: 200px; max-width: calc(100% - 12px); max-height: 60vh; overflow-y: auto; background: #151515; box-shadow: inset 0 0 0 1px #0c0c0c, 0 0 0 1px #3c3c3c; padding: 3px; display: flex; flex-direction: column; gap: 2px; }
+  .stat-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid #262626; }
+  .stat-row b { font-weight: normal; color: var(--bright); text-align: right; }
   #moreMenu.hidden { display: none !important; }
   #moreMenu .tab { text-align: left; }
   #stick { padding: 4px 0 2px; }
@@ -315,7 +317,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.6.1';
+const PAGE_VERSION = '1.6.2';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -1347,15 +1349,30 @@ function buildField(modId, field, config) {
   return box;
 }
 
+// A mod tab with no editable field (Hunt Analyzer) is a stats page: no Apply row.
+function isReadOnlyMod(mod) {
+  return !(mod.schema || []).some((f) => f && typeof f.key === 'string' && f.type !== 'json');
+}
+
 function fillPanel(modId) {
   const panel = modPanel(modId);
   const mod = modConfigs && modConfigs[modId];
   if (!panel || !mod) return;
   const body = panel.querySelector('.mod-body');
   body.textContent = '';
+  const readOnly = isReadOnlyMod(mod);
+  panel.querySelector('.mod-bar').classList.toggle('hidden', readOnly);
   (mod.schema || []).forEach((field) => {
     if (!field || typeof field !== 'object') return;
     if (field.type === 'heading') {
+      // Read-only mods (Hunt Analyzer) send their numbers as "Label: value" headings: draw them as rows.
+      const note = /^read-only:\s*(.+)$/i.exec(String(field.label || ''));
+      if (note) { body.append(mk('div', { className: 'field-note', textContent: note[1] })); return; }
+      const stat = /^([^:]{1,40}):\s(.+)$/.exec(String(field.label || ''));
+      if (stat && readOnly) {
+        body.append(mk('div', { className: 'stat-row' }, mk('span', { textContent: stat[1] }), mk('b', { textContent: stat[2] })));
+        return;
+      }
       // "Title (explanation)" becomes a short heading with the explanation as a grey line under it.
       const m = /^(.+?)\s*\((.+)\)$/.exec(String(field.label || ''));
       body.append(mk('div', { className: 'region', textContent: m ? m[1] : (field.label || '') }));
@@ -1485,8 +1502,15 @@ new MutationObserver(() => {
 function modHeadline(mod) {
   const schema = Array.isArray(mod.schema) ? mod.schema : [];
   const cfg = mod.config || {};
-  const sel = schema.find((f) => f && f.type === 'select' && typeof f.key === 'string');
-  const bool = schema.find((f) => f && f.type === 'bool' && typeof f.key === 'string');
+  // The first field is the mod's master switch or mode (BBM: enabled, Tasker: state, Autoseller: auto mode).
+  const first = schema.find((f) => f && typeof f.key === 'string');
+  const sel = first && first.type === 'select' ? first : null;
+  const bool = first && first.type === 'bool' ? first : null;
+  if (!first) {
+    // Read-only mod: show its first stat line (Hunt Analyzer: battles).
+    const line = schema.map((f) => /^([^:]{1,40}):\s(.+)$/.exec(String(f && f.label || ''))).find((m) => m && !/^read-only$/i.test(m[1]));
+    return { text: line ? line[1] + ' ' + line[2] : '', on: false };
+  }
   if (sel) {
     const i = (sel.options || []).map(String).indexOf(String(cfg[sel.key] ?? ''));
     const text = i >= 0 && sel.optionLabels && sel.optionLabels[i] !== undefined ? sel.optionLabels[i] : String(cfg[sel.key] ?? '');
