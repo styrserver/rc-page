@@ -321,7 +321,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.6.6';
+const PAGE_VERSION = '1.6.7';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -1413,17 +1413,22 @@ function fillPanel(modId) {
   const body = panel.querySelector('.mod-body');
   body.textContent = '';
   const readOnly = isReadOnlyMod(mod);
-  // Hunt Analyzer has two selects (map/floor) plus a long stats report: its headings are rows, never section titles.
-  const statsPage = readOnly || modId === 'huntAnalyzer';
+  // A mod that sends 'stat' rows (Hunt Analyzer: selects plus a long report) keeps every title, even with none under it.
+  const statsPage = readOnly || (mod.schema || []).some((f) => f && f.type === 'stat');
   panel.querySelector('.mod-bar').classList.toggle('hidden', readOnly);
   (mod.schema || []).forEach((field) => {
     if (!field || typeof field !== 'object') return;
+    if (field.type === 'stat') {
+      const stat = /^([^:]{1,40}):\s(.+)$/.exec(String(field.label || ''));
+      if (stat) body.append(mk('div', { className: 'stat-row' }, mk('span', { textContent: stat[1] }), mk('b', { textContent: stat[2] })));
+      return;
+    }
     if (field.type === 'heading') {
       // Read-only mods (Hunt Analyzer) send their numbers as "Label: value" headings: draw them as rows.
       const note = /^read-only:\s*(.+)$/i.exec(String(field.label || ''));
       if (note) { body.append(mk('div', { className: 'field-note', textContent: note[1] })); return; }
       const stat = /^([^:]{1,40}):\s(.+)$/.exec(String(field.label || ''));
-      if (stat && statsPage) {
+      if (stat && readOnly) {
         body.append(mk('div', { className: 'stat-row' }, mk('span', { textContent: stat[1] }), mk('b', { textContent: stat[2] })));
         return;
       }
