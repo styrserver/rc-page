@@ -321,7 +321,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.6.4';
+const PAGE_VERSION = '1.6.5';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -1413,6 +1413,8 @@ function fillPanel(modId) {
   const body = panel.querySelector('.mod-body');
   body.textContent = '';
   const readOnly = isReadOnlyMod(mod);
+  // Hunt Analyzer has two selects (map/floor) plus a long stats report: its headings are rows, never section titles.
+  const statsPage = readOnly || modId === 'huntAnalyzer';
   panel.querySelector('.mod-bar').classList.toggle('hidden', readOnly);
   (mod.schema || []).forEach((field) => {
     if (!field || typeof field !== 'object') return;
@@ -1421,7 +1423,7 @@ function fillPanel(modId) {
       const note = /^read-only:\s*(.+)$/i.exec(String(field.label || ''));
       if (note) { body.append(mk('div', { className: 'field-note', textContent: note[1] })); return; }
       const stat = /^([^:]{1,40}):\s(.+)$/.exec(String(field.label || ''));
-      if (stat && readOnly) {
+      if (stat && statsPage) {
         body.append(mk('div', { className: 'stat-row' }, mk('span', { textContent: stat[1] }), mk('b', { textContent: stat[2] })));
         return;
       }
@@ -1436,7 +1438,7 @@ function fillPanel(modId) {
     if (node) body.append(node);
   });
   // A heading with nothing under it (its fields were hidden, e.g. raw JSON of an older PC build) is dropped.
-  [...body.children].forEach((el) => {
+  if (!statsPage) [...body.children].forEach((el) => {
     if (!el.classList.contains('region')) return;
     const note = el.nextElementSibling && el.nextElementSibling.classList.contains('field-note') && !el.nextElementSibling.dataset.key ? el.nextElementSibling : null;
     const next = (note || el).nextElementSibling;
