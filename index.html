@@ -216,6 +216,7 @@
         <button id="changeBtn" type="button" class="hidden">Change</button>
       </div>
       <div id="deviceForm">
+        <div id="savedDevices" class="row hidden" style="margin-bottom:6px"></div>
         <label for="device">Device name (shown in Mod Settings on the PC)</label>
         <div class="row">
           <input id="device" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:3 1 140px">
@@ -315,11 +316,12 @@ const DB_URL = 'https://vip-list-messages-default-rtdb.europe-west1.firebasedata
 const API_KEY = 'AIzaSyCZCStP_M-QBWeKfRNOVg1R5JyTtMjLAPQ';
 const K_REFRESH = 'rcPageRefreshToken';
 const K_DEVICE = 'rcPageDevice';
+const K_DEVICES = 'rcPageDevices'; // saved device names, shown under Change
 const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.6.3';
+const PAGE_VERSION = '1.6.4';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -383,7 +385,34 @@ function show(el, text, cls) {
 }
 // The name field only shows while no PC is set, or after Change; otherwise one status line + Change.
 let changeOpen = false;
+function savedDevices() {
+  try {
+    const list = JSON.parse(localStorage.getItem(K_DEVICES) || '[]');
+    return Array.isArray(list) ? list.filter((n) => typeof n === 'string' && DEVICE_RE.test(n)) : [];
+  } catch (_) { return []; }
+}
+function saveDevice(name) {
+  const list = savedDevices().filter((n) => n !== name);
+  list.unshift(name);
+  localStorage.setItem(K_DEVICES, JSON.stringify(list.slice(0, 8)));
+}
+function renderSavedDevices() {
+  const box = $('savedDevices');
+  box.textContent = '';
+  savedDevices().forEach((name) => {
+    const pick = mk('button', { type: 'button', textContent: name, className: name === device() ? 'primary' : '' });
+    pick.addEventListener('click', () => { $('device').value = name; $('deviceBtn').click(); });
+    const forget = mk('button', { type: 'button', textContent: 'x', title: 'Forget ' + name, style: 'flex:none' });
+    forget.addEventListener('click', () => {
+      localStorage.setItem(K_DEVICES, JSON.stringify(savedDevices().filter((n) => n !== name)));
+      renderSavedDevices();
+    });
+    box.append(mk('div', { className: 'row', style: 'flex:1 1 120px' }, pick, forget));
+  });
+  box.classList.toggle('hidden', !savedDevices().length);
+}
 function updatePcBox() {
+  renderSavedDevices();
   const has = !!device();
   $('deviceForm').classList.toggle('hidden', has && !changeOpen);
   $('changeBtn').classList.toggle('hidden', !has);
@@ -1646,6 +1675,7 @@ async function enterApp() {
   renderState(null);
   if (!device()) { show($('conn'), 'Enter the device name shown in Mod Settings.', 'dim'); return; }
   changeOpen = false;
+  saveDevice(device());
   show($('conn'), 'Checking the PC...', 'dim');
   try {
     if (!(await probeDevice(device()))) { pcGone('PC not connected'); return; }
@@ -1680,6 +1710,7 @@ $('deviceBtn').addEventListener('click', async () => {
   } finally { btn.disabled = false; }
   stopStream();
   localStorage.setItem(K_DEVICE, v);
+  saveDevice(v);
   changeOpen = false;
   currentState = null; setDirty(false);
   lastFormSig = ''; lastCatalogSig = ''; knownRaids = new Set();
