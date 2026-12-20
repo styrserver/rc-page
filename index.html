@@ -321,7 +321,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.6.5';
+const PAGE_VERSION = '1.6.6';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -916,7 +916,7 @@ function resolvePending(result) {
   if (pending.cmd === 'getState' && result.ok) synced = true;
   pending = null;
   // The automatic refresh on connect says nothing when it works.
-  if (meta && meta.auto && result.ok) $('cmdMsg').classList.add('hidden');
+  if (meta && meta.auto && result.ok) { $('cmdMsg').classList.add('hidden'); plog('cmdMsg: Auto refresh done'); }
   else flashCmd(result.ok ? (CMD_DONE[cmdName] || 'Done') + (result.msg ? ': ' + result.msg : '') : (CMD_FAIL[cmdName] || 'Refused') + ': ' + result.msg, result.ok ? 'ok' : 'bad');
   setButtons(false);
   if (result.ok && result.msg === 'settings applied') setDirty(false);
