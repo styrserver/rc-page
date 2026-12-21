@@ -208,10 +208,35 @@
   .tab.dirty::after { content: ''; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; background: var(--yellow); box-shadow: 0 0 0 1px #0c0c0c; }
 
   .conn-line .status { display: flex; align-items: center; }
+  .slot-info, .stat-row { scroll-margin-bottom: calc(var(--dock-h) + 8px); }
   .conn-line img { width: 24px; height: 24px; align-self: center; flex: none; }
   .row.tight > * { flex: 1 1 0; }
   .live-row .mod-state { flex: none; color: var(--dim); }
   .live-row .mod-state.on { color: var(--green); }
+
+  /* Loot and creature tiles, as the game's 34px slots at 1.5x (whole pixels on 2x screens) */
+  .slot-title { margin: 6px 0 3px; color: var(--dim); }
+  .slots { display: flex; flex-wrap: wrap; gap: 9px 4px; padding-top: 4px; }
+  .slot, .slot:active:not(:disabled) { position: relative; width: 51px; height: 51px; min-height: 0; padding: 0; border: 0; background: #151515 url(https://bestiaryarena.com/_next/static/media/background-darker.2679c837.png); letter-spacing: 0; word-spacing: 0; }
+  .slot[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 0; }
+  .slot-art { position: absolute; inset: 0; zoom: 1.5; }
+  .slot-art::after { content: ''; position: absolute; inset: 0; opacity: .8; }
+  .slot-win { position: absolute; inset: 1px; display: grid; place-content: center; place-items: center; grid-template: 32px / 32px; overflow: hidden; }
+  .slot-win .sprite32 { object-fit: none; object-position: 0 0; }
+  .slot-win .icon { max-width: 32px; max-height: 32px; }
+  .slot-mark { position: absolute; }
+  .slot[data-rarity="1"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-1.0bcac76f.png) 6/6px/0; }
+  .slot[data-rarity="2"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-2.3cc0677f.png) 6/6px/0; }
+  .slot[data-rarity="3"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-3.741f15cb.png) 6/6px/0; }
+  .slot[data-rarity="4"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-4.75387964.png) 6/6px/0; }
+  .slot[data-rarity="5"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-5.8547a201.png) 6/6px/0; }
+  .slot-count, .slot-rate { position: absolute; z-index: 2; line-height: 1; color: var(--bright); text-shadow: 1px 0 #000, -1px 0 #000, 0 1px #000, 0 -1px #000, 1px 1px #000; }
+  .slot-count { left: 2px; bottom: 1px; font-size: 16px; }
+  .slot-rate { right: 1px; top: -6px; font-size: 14px; color: #c9e08a; }
+  .slot-rate.left { right: auto; left: 1px; }
+  .slot-info { margin: 6px 0 2px; padding: 4px 6px; background: #151515; box-shadow: inset 0 0 0 1px #0c0c0c; }
+  .slot-info .stat-row:last-child { border-bottom: 0; }
+  .r2 { color: #60c060; } .r3 { color: rgb(32, 160, 255); } .r4 { color: rgb(255, 104, 255); } .r5 { color: rgb(240, 240, 0); }
 </style>
 </head>
 <body>
@@ -337,7 +362,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.7.0';
+const PAGE_VERSION = '1.8.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -1014,7 +1039,7 @@ async function sendCommand(cmd, args, meta) {
 /* ---------- other mods: one tab each, drawn from the schema the PC publishes ---------- */
 // state.configsJson = { <modId>: { title, schema: [field...], config: {...} } }. When the PC publishes none
 // (older extension build, or no other mod loaded) none of this shows and the page is just Raid Hunter.
-// Field types: bool, select, number, text, heading, boolmap (items), nummap (items, min, max), json.
+// Field types: bool, select, number, text, heading, stat, slots (items), boolmap (items), nummap (items, min, max), json.
 let modConfigs = null;
 let activeTab = 'home';
 const modSig = {};
@@ -1400,6 +1425,102 @@ function fieldNumMap(field, value) {
   return wrap;
 }
 
+/* loot tiles: field { type: 'slots', label, items: [{ name, count, rarity, rate, art, stat?, shiny?, sealed?, parts }] }
+   art: { id, size? } item sprite sheet | { card: 'outfit'|'mount', id } Codex art | { src } path on the game's site. */
+const GAME = 'https://bestiaryarena.com';
+const NO_ART = GAME + '/assets/icons/bag.png'; // a drop without a picture of its own
+const gamePath = (path) => (typeof path === 'string' && /^\/(assets|_next)\/[\w./-]+$/.test(path) ? GAME + path : NO_ART);
+const rarityOf = (v) => (Number.isInteger(v) && v >= 1 && v <= 5 ? v : 0);
+const exactNum = (v) => (Number(v) || 0).toLocaleString('en-US');
+function shortNum(v) {
+  const n = Number(v) || 0;
+  if (n < 1000) return String(n);
+  const [div, unit] = Math.round(n / 1000) >= 1000 ? [1e6, 'kk'] : [1000, 'k'];
+  const x = n / div;
+  return (Math.round(x * 10) / 10 < 10 ? Math.round(x * 10) / 10 : Math.round(x)) + unit;
+}
+// These four outfit sheets live in the game's PNG override folder (same list as Hunt Analyzer on the PC).
+const OUTFIT_OVERRIDES = new Set([145, 149, 1210, 1211]);
+// The sheet unscaled in the 32px window, moved so the visible art is centred. The right half of an outfit sheet is
+// its colour mask.
+function cardArt(kind, id) {
+  const canvas = mk('canvas', { width: 32, height: 32 });
+  const img = new Image();
+  img.crossOrigin = 'anonymous'; // the pixels are read below
+  img.onload = () => {
+    const w = kind === 'outfit' ? Math.floor(img.width / 2) : img.width, h = img.height;
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, w, h, 0, 0, w, h);
+    const px = ctx.getImageData(0, 0, w, h).data;
+    let l = w, t = h, r = -1, b = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!px[4 * (y * w + x) + 3]) continue;
+      l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y);
+    }
+    if (r >= 0) canvas.style.translate = Math.round((w - l - r - 1) / 2) + 'px ' + Math.round((h - t - b - 1) / 2) + 'px';
+  };
+  img.src = kind === 'mount' ? GAME + '/assets/playerMount/' + id + '.webp'
+    : OUTFIT_OVERRIDES.has(id) ? GAME + '/assets/playerOutfitOverride/' + id + '.png' : GAME + '/assets/playerOutfit/' + id + '.webp';
+  return canvas;
+}
+function slotArt(art) {
+  const a = art && typeof art === 'object' ? art : {};
+  if (!Number.isInteger(a.id)) return mk('img', { className: 'icon', alt: '', loading: 'lazy', onerror() { this.onerror = null; this.src = NO_ART; }, src: gamePath(a.src) });
+  if (a.card === 'outfit' || a.card === 'mount') return cardArt(a.card, a.id);
+  const img = mk('img', { className: 'sprite32', alt: '', loading: 'lazy' });
+  const [w, h] = Array.isArray(a.size) ? a.size.map((v) => Math.min(128, Math.max(32, Number(v) || 32))) : [32, 32];
+  img.width = w; img.height = h; // first frame of the sheet
+  if (w > 32 || h > 32) img.style.scale = String(32 / Math.max(w, h));
+  img.src = GAME + '/assets/ITEM/' + a.id + '.webp';
+  return img;
+}
+const openSlot = {}; // modId -> name of the tile whose details are open (kept when new battles redraw the tab)
+function fieldSlots(modId, field) {
+  const wrap = mk('div');
+  const items = (Array.isArray(field.items) ? field.items : []).filter((i) => i && typeof i === 'object');
+  wrap.append(mk('div', { className: 'slot-title', textContent: String(field.label || '') + ' (' + items.length + ')' }));
+  const grid = mk('div', { className: 'slots' });
+  const info = mk('div', { className: 'slot-info hidden' });
+  const showInfo = (item, slot) => {
+    info.textContent = '';
+    info.append(mk('div', { className: 'r' + rarityOf(item.rarity), textContent: String(item.name) + ': ' + exactNum(item.count) + (item.rate ? ' (in ' + item.rate + ' of battles)' : '') }));
+    (Array.isArray(item.parts) ? item.parts : []).forEach((p) => info.append(mk('div', { className: 'stat-row' },
+      mk('span', { className: 'r' + rarityOf(p.rarity), textContent: String(p.name) }),
+      mk('b', { textContent: exactNum(p.count) + (p.rate ? ' (' + p.rate + ')' : '') }))));
+    info.classList.remove('hidden');
+    slot.setAttribute('aria-pressed', 'true');
+  };
+  items.forEach((item) => {
+    const key = field.label + '|' + item.name;
+    const art = mk('span', { className: 'slot-art' }, mk('span', { className: 'slot-win' }, slotArt(item.art)));
+    const mark = (src, css) => art.append(mk('img', { className: 'slot-mark', alt: '', src: gamePath(src), style: css }));
+    if (item.stat) mark(item.stat, 'right:1px;bottom:1px');
+    if (item.shiny) mark('/assets/icons/shiny-star.png', 'right:1px;bottom:1px');
+    if (item.sealed) mark('/assets/icons/star-tier-5.png', 'right:1px;top:1px');
+    const slot = mk('button', { type: 'button', className: 'slot', title: String(item.name) }, art,
+      mk('span', { className: 'slot-count', textContent: shortNum(item.count) }),
+      item.rate ? mk('span', { className: 'slot-rate' + (item.sealed ? ' left' : ''), textContent: String(item.rate) }) : null);
+    slot.dataset.rarity = String(rarityOf(item.rarity));
+    slot.setAttribute('aria-label', item.name + ', ' + exactNum(item.count));
+    slot.setAttribute('aria-pressed', 'false');
+    slot.addEventListener('click', () => {
+      const wasOpen = slot.getAttribute('aria-pressed') === 'true';
+      const body = wrap.parentElement;
+      body.querySelectorAll('.slot[aria-pressed=true]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      body.querySelectorAll('.slot-info').forEach((b) => b.classList.add('hidden'));
+      openSlot[modId] = wasOpen ? null : key;
+      if (wasOpen) return;
+      showInfo(item, slot);
+      info.scrollIntoView({ block: 'nearest' });
+    });
+    if (openSlot[modId] === key) showInfo(item, slot);
+    grid.append(slot);
+  });
+  wrap.append(grid, info);
+  return wrap;
+}
+
 function buildField(modId, field, config) {
   const key = field.key;
   const box = mk('div');
@@ -1478,6 +1599,7 @@ function fillPanel(modId) {
       if (stat) body.append(mk('div', { className: 'stat-row' }, mk('span', { textContent: stat[1] }), mk('b', { textContent: stat[2] })));
       return;
     }
+    if (field.type === 'slots') { body.append(fieldSlots(modId, field)); return; }
     if (field.type === 'heading') {
       // Read-only mods (Hunt Analyzer) send their numbers as "Label: value" headings: draw them as rows.
       const note = /^read-only:\s*(.+)$/i.exec(String(field.label || ''));
