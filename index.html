@@ -10,137 +10,87 @@
 <link rel="apple-touch-icon" href="icon-128.png">
 <meta name="theme-color" content="#141414">
 <style>
-  :root {
-    color-scheme: dark;
-    --accent: #ffe066; --red: #ff6b6b; --green: #4ade80; --yellow: #ffd93d;
-    --bg: #141414; --panel: #1e1e1e; --line: #3a3a3a; --dim: #8a8a8a;
-  }
   * { box-sizing: border-box; }
   html, body { touch-action: manipulation; overscroll-behavior-y: none; }
-  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: var(--bg); color: #e6e6e6; }
-  main { max-width: 680px; margin: 0 auto; padding: 14px 14px 90px; }
-  header { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; }
-  header img { width: 48px; height: 48px; image-rendering: pixelated; flex: none; }
-  h1 { font-size: 20px; margin: 0; color: var(--accent); letter-spacing: .3px; }
-  h2 { font-size: 15px; margin: 0 0 8px; color: var(--accent); font-weight: 600; }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
-  label { display: block; margin: 8px 0 3px; color: #bbb; font-size: 14px; }
-  input[type=text], input[type=email], input[type=password], input[type=search], select, textarea {
-    width: 100%; padding: 9px; background: #111; color: #eee; border: 1px solid #444; border-radius: 6px; font: inherit;
-  }
-  textarea { min-height: 130px; font: 13px/1.35 ui-monospace, Consolas, monospace; }
-  button { padding: 10px 14px; border: 1px solid #555; border-radius: 6px; background: #2c2c2c; color: #eee; font: inherit; cursor: pointer; }
-  button.primary { background: #2f6f3e; border-color: #3f8f50; }
-  button.danger { background: #7a2b2b; border-color: #a04040; }
   button:disabled { opacity: .5; cursor: default; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .row > * { flex: 1 1 auto; }
-  .check { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
   .check input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
-  .check label { margin: 0; color: #e6e6e6; font-size: 16px; }
-  .status { padding: 8px 10px; border-radius: 6px; background: #111; border: 1px solid #333; font-size: 14px; min-height: 36px; white-space: pre-line; }
-  .ok { color: var(--green); } .warn { color: var(--yellow); } .bad { color: var(--red); } .dim { color: var(--dim); }
+  .ok { color: var(--green); }
+  .warn { color: var(--yellow); }
+  .bad { color: var(--red); }
+  .dim { color: var(--dim); }
   .hidden { display: none !important; }
 
-  .region { margin: 14px 0 4px; padding-bottom: 3px; border-bottom: 1px solid #555; color: var(--accent); font-size: 14px; }
-  .raid { padding: 6px 0; border-bottom: 1px solid #262626; }
   .raid-top { display: flex; align-items: center; gap: 10px; }
   .raid-top input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
-  .raid-name { flex: 1; font-size: 15px; cursor: pointer; }
   .badge { font-size: 11px; padding: 1px 6px; border: 1px solid var(--red); color: var(--red); background: rgba(255,107,107,.18); border-radius: 3px; flex: none; }
   .live { font-size: 11px; padding: 1px 6px; border: 1px solid var(--green); color: var(--green); background: rgba(74,222,128,.15); border-radius: 3px; flex: none; }
   .custom { font-size: 11px; padding: 1px 6px; border: 1px solid var(--accent); color: var(--accent); border-radius: 3px; flex: none; }
-  .raid-ctl { display: flex; gap: 8px; margin: 6px 0 0 30px; }
-  .raid-ctl select { padding: 6px 4px; font-size: 13px; font-weight: 600; width: auto; flex: 1 1 0; min-width: 0; }
   .raid-ctl select.js-prio { flex: 1.5 1 0; }
-  .raid-ctl button { padding: 6px 10px; flex: none; }
   select.p-low { background: rgba(255,211,61,.18); color: var(--yellow); border-color: var(--yellow); }
   select.p-medium { background: rgba(74,222,128,.18); color: var(--green); border-color: var(--green); }
   select.p-high { background: rgba(255,107,107,.18); color: var(--red); border-color: var(--red); }
   select.floor { background: rgba(255,217,61,.14); color: var(--yellow); border-color: var(--yellow); }
-  .more { margin: 6px 0 0 30px; padding: 8px; background: #181818; border: 1px solid #2e2e2e; border-radius: 6px; }
   .more label { margin-top: 4px; }
-  .legend { font-size: 13px; color: #bbb; line-height: 1.6; margin: 0 0 10px; }
-  .legend b.h { color: var(--red); } .legend b.m { color: var(--green); } .legend b.l { color: var(--yellow); }
-  details > summary { cursor: pointer; color: var(--accent); font-size: 15px; padding: 2px 0; }
+  .legend b.h { color: var(--red); }
+  .legend b.m { color: var(--green); }
+  .legend b.l { color: var(--yellow); }
 
-  .field-note { color: var(--dim); font-size: 13px; margin: 2px 0 6px; }
-  .mod-filter { margin: 6px 0; }
-  .mod-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px solid #262626; }
-  .mod-row label { flex: 1; margin: 0; color: #e6e6e6; font-size: 15px; }
   .mod-row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
   .mod-row select { width: auto; flex: none; padding: 5px 4px; }
   .mod-item.hidden { display: none !important; }
   .mod-row .mod-count { color: var(--dim); font-size: 13px; }
   .mod-row select.mod-pair { width: auto; flex: none; padding: 5px 4px; }
-  .mod-gear { padding: 4px 9px; flex: none; color: #8a8f98; background: #1b1b1b; }
   .mod-gear.set { color: var(--green); border-color: var(--green); }
   .mod-row.off label { color: #8a8a8a; }
-  .mod-detail { margin: 2px 0 6px 30px; padding: 8px; background: #181818; border: 1px solid #2e2e2e; border-radius: 6px; }
   .mod-detail .check { margin: 6px 0; }
   .mod-detail .check label { font-size: 15px; }
-  .mod-detail button { margin-top: 8px; padding: 6px 10px; }
-  .mod-list { border: 1px solid #2e2e2e; border-radius: 6px; padding: 4px 8px; margin: 6px 0; background: #181818; }
   .mod-list > summary { padding: 6px 0; }
-  #applyBar { background: #101010; border-top: 1px solid var(--line); padding: 10px 14px; }
-  #applyBar .inner { max-width: 680px; margin: 0 auto; display: flex; gap: 8px; align-items: center; }
   #applyBar .inner button { flex: 1 1 0; }
-  #dirty { flex: 1 1 0; font-size: 13px; color: var(--yellow); }
 
   /* ---- game look: pixel font, flat grey bevelled panels, gold titles, square corners, tight spacing ---- */
   @font-face { font-family: BAPixel; src: url(https://bestiaryarena.com/_next/static/media/b325803973a1080a-s.p.woff2) format("woff2"); font-display: swap; }
-  :root { --bg: #1b1b1b; --panel: #2a2a2a; --pressed: #202020; --field: #363636; --line: #4a4a4a; --text: #c0c0c0; --bright: #f4f4f4; --dim: #909090; --accent: #ffe066; }
-  body { font: 16px/1.2 BAPixel, system-ui, sans-serif; color: var(--text); -webkit-font-smoothing: none; }
-  main { padding: 0 6px 70px; }
-  #stick { position: sticky; top: 0; z-index: 20; background: var(--bg); padding: 6px 0 2px; margin-bottom: 3px; }
   #stick #pcBox, #stick #cmdMsg { margin-bottom: 3px; }
-  #cmdMsg.ok { color: var(--green); } #cmdMsg.bad { color: #ff8a8a; }
-  header { margin: 0 0 6px; gap: 8px; }
-  header img { width: 32px; height: 32px; }
-  h1 { font-size: 20px; color: var(--bright); letter-spacing: 1px; word-spacing: -3px; }
+  #cmdMsg.ok { color: var(--green); }
+  #cmdMsg.bad { color: #ff8a8a; }
+  header { display: flex; align-items: center; margin: 0 0 6px; gap: 8px; }
+  header img { image-rendering: pixelated; flex: none; width: 32px; height: 32px; }
+  h1 { margin: 0; font-size: 20px; color: var(--bright); letter-spacing: 1px; word-spacing: -3px; }
   h2 { font-size: 18px; margin: 0 0 4px; color: var(--accent); font-weight: normal; letter-spacing: 1px; word-spacing: -3px; }
-  section { background: var(--pressed); border: 0; border-radius: 0; padding: 6px; margin-bottom: 3px; box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 0 0 2px #3c3c3c; }
-  label { margin: 4px 0 2px; font-size: 16px; color: var(--text); }
-  input[type=text], input[type=email], input[type=password], input[type=search], select, textarea {
-    padding: 4px 6px; background: var(--field); color: var(--bright); border: 0; border-radius: 0; box-shadow: inset 0 0 0 1px #0c0c0c;
-  }
+  label { display: block; margin: 4px 0 2px; font-size: 16px; color: var(--text); }
+  input[type=text], input[type=email], input[type=password], input[type=search], select, textarea { width: 100%; font: inherit; padding: 4px 6px; background: var(--field); color: var(--bright); border: 0; border-radius: 0; box-shadow: inset 0 0 0 1px #0c0c0c; }
   select { background-clip: padding-box; line-height: 1.3; min-height: 30px; }
-  button { padding: 5px 9px; border: 0; border-radius: 0; background: #3e3e3e; color: var(--bright); box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 2px 0 #5c5c5c; text-shadow: 0 1px 0 #000; }
-  button:active:not(:disabled) { background: #2e2e2e; box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 2px 0 #1a1a1a; }
-  button.primary { background: #2f6f3e; box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 2px 0 #4f9a60; }
-  button.danger { background: #7a2b2b; box-shadow: inset 0 0 0 1px #0c0c0c, inset 0 2px 0 #a85454; }
-  .row { gap: 4px; }
-  .check { margin: 4px 0; gap: 6px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .check { display: flex; align-items: center; margin: 4px 0; gap: 6px; }
   .check input, .raid-top input[type=checkbox], .mod-row input[type=checkbox] { width: 16px; height: 16px; }
-  .check label { font-size: 16px; }
-  .status { padding: 4px 6px; border-radius: 0; background: #151515; border: 0; box-shadow: inset 0 0 0 1px #0c0c0c; font-size: 16px; min-height: 0; }
-  .region { margin: 8px 0 2px; padding-bottom: 1px; border-bottom: 1px solid var(--line); font-size: 16px; }
+  .check label { margin: 0; color: #e6e6e6; font-size: 16px; }
+  .status { white-space: pre-line; padding: 4px 6px; border-radius: 0; background: #151515; border: 0; box-shadow: inset 0 0 0 1px #0c0c0c; font-size: 16px; min-height: 0; }
+  .region { color: var(--accent); margin: 8px 0 2px; padding-bottom: 1px; border-bottom: 1px solid var(--line); font-size: 16px; }
   .raid { padding: 3px 0; border-bottom: 1px solid #2a2a2a; }
-  .raid-name { font-size: 16px; color: var(--bright); }
-  .raid-ctl { margin: 3px 0 0 26px; gap: 4px; }
-  .raid-ctl select { padding: 3px 2px; font-size: 16px; font-weight: normal; }
-  .raid-ctl button { padding: 3px 8px; }
+  .raid-name { flex: 1; cursor: pointer; font-size: 16px; color: var(--bright); }
+  .raid-ctl { display: flex; margin: 3px 0 0 26px; gap: 4px; }
+  .raid-ctl select { width: auto; flex: 1 1 0; min-width: 0; padding: 3px 2px; font-size: 16px; font-weight: normal; }
+  .raid-ctl button { flex: none; padding: 3px 8px; }
   .badge, .live, .custom { font-size: 14px; padding: 0 4px; border-radius: 0; }
   .more { margin: 3px 0 0 26px; padding: 4px; background: #181818; border: 0; border-radius: 0; box-shadow: inset 0 0 0 1px #0c0c0c; }
   .legend { font-size: 16px; line-height: 1.3; margin: 0 0 4px; color: var(--dim); }
-  details > summary { font-size: 16px; padding: 1px 0; }
-  .field-note { font-size: 16px; margin: 1px 0 3px; }
+  details > summary { cursor: pointer; color: var(--accent); font-size: 16px; padding: 1px 0; }
+  .field-note { color: var(--dim); font-size: 16px; margin: 1px 0 3px; }
   .mod-filter { margin: 3px 0; }
-  .mod-row { gap: 6px; padding: 2px 0; }
-  .mod-row label { font-size: 16px; }
+  .mod-row { display: flex; align-items: center; border-bottom: 1px solid #262626; gap: 6px; padding: 2px 0; }
+  .mod-row label { flex: 1; margin: 0; color: #e6e6e6; font-size: 16px; }
   .mod-detail { margin: 1px 0 4px 22px; padding: 4px 6px; background: #181818; border: 0; border-radius: 0; box-shadow: inset 0 0 0 1px #0c0c0c; }
   .mod-detail button { margin-top: 4px; padding: 3px 8px; }
   .mod-list { border: 0; border-radius: 0; margin: 3px 0; padding: 2px 6px; background: #181818; box-shadow: inset 0 0 0 1px #0c0c0c; }
-  .mod-gear { padding: 2px 7px; }
-  #applyBar { background: #151515; border-top: 1px solid #0c0c0c; padding: 5px 6px; }
-  #applyBar .inner { gap: 4px; }
-  #dirty { font-size: 16px; }
-  textarea { font: 12px/1.3 ui-monospace, Consolas, monospace; }
-  @supports (-webkit-touch-callout: none) { input, select, textarea { font-size: 16px !important; } } /* iOS zooms on focus below 16px */
+  .mod-gear { flex: none; color: #8a8f98; background: #1b1b1b; padding: 2px 7px; }
+  #applyBar .inner { max-width: 680px; margin: 0 auto; display: flex; align-items: center; gap: 4px; }
+  #dirty { flex: 1 1 0; color: var(--yellow); font-size: 16px; }
+  textarea { min-height: 130px; font: 12px/1.3 ui-monospace, Consolas, monospace; }
+  @supports (-webkit-touch-callout: none) { input, select, textarea { font-size: 16px !important; } }
+  /* iOS zooms on focus below 16px */
 
   /* ---- usability ---- */
   .conn-line { display: flex; gap: 4px; align-items: stretch; }
-  .conn-line .status { flex: 1 1 auto; }
   .conn-line button { flex: none; }
   #deviceForm { margin-top: 4px; }
   #cmdMsg { margin-bottom: 3px; cursor: pointer; }
@@ -155,14 +105,13 @@
   .mod-sum .mod-state.on { color: var(--green); }
 
   /* ---- mobile layout: tabs in a bottom dock (thumb reach), compact top ---- */
-  :root { --dock-h: 96px; }
-  main { padding-bottom: calc(var(--dock-h) + 12px); }
+  :root { color-scheme: dark; --red: #ff6b6b; --green: #4ade80; --yellow: #ffd93d; --bg: #1b1b1b; --panel: #2a2a2a; --pressed: #202020; --field: #363636; --line: #4a4a4a; --text: #c0c0c0; --bright: #f4f4f4; --dim: #909090; --accent: #ffe066; --dock-h: 96px; }
+  main { max-width: 680px; margin: 0 auto; padding: 0 6px 70px; padding-bottom: calc(var(--dock-h) + 12px); }
   #dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: #111; padding-bottom: env(safe-area-inset-bottom); }
   .stat-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid #262626; }
   .stat-row b { font-weight: normal; color: var(--bright); text-align: right; }
   details.list-fold > summary { padding: 4px 0; }
   .field-note.warn { color: var(--yellow); }
-  #stick { padding: 4px 0 2px; }
   #stick header { margin: 0 0 3px; }
   #stick header img { width: 24px; height: 24px; }
   #stick h1 { font-size: 18px; }
@@ -178,14 +127,14 @@
 
   /* ---- the game's own frames and surfaces (same images as bestiaryarena.com). The plain colours are the fallback
      when a game update renames an image. ---- */
-  body { background: #2f2f2f url(https://bestiaryarena.com/_next/static/media/background-regular.b0337118.png); image-rendering: pixelated; letter-spacing: 1px; word-spacing: -3px; }
+  body { margin: 0; font: 16px/1.2 BAPixel, system-ui, sans-serif; color: var(--text); -webkit-font-smoothing: none; background: #2f2f2f url(https://bestiaryarena.com/_next/static/media/background-regular.b0337118.png); image-rendering: pixelated; letter-spacing: 1px; word-spacing: -3px; }
   button, input, select, textarea { letter-spacing: inherit; word-spacing: inherit; }
-  #stick { background: #2f2f2f url(https://bestiaryarena.com/_next/static/media/background-regular.b0337118.png); }
-  section { border: 1px solid #0c0c0c; border-image: url(https://bestiaryarena.com/_next/static/media/1-frame-pressed.e3fabbc5.png) 1/1px/0 repeat; background: #202020 url(https://bestiaryarena.com/_next/static/media/background-dark.95edca67.png); box-shadow: none; }
-  button { border: 1px solid #5c5c5c; border-image: url(https://bestiaryarena.com/_next/static/media/1-frame.f1ab7b00.png) 1/1px/0 repeat; background: #3e3e3e url(https://bestiaryarena.com/_next/static/media/background-regular.b0337118.png); box-shadow: none; }
-  button.primary { border-image-source: url(https://bestiaryarena.com/_next/static/media/1-frame-green.fe32d59c.png); background: #2f6f3e url(https://bestiaryarena.com/_next/static/media/background-green.be515334.png); box-shadow: none; }
-  button.danger { border-image-source: url(https://bestiaryarena.com/_next/static/media/1-frame-red.946aade9.png); background: #7a2b2b url(https://bestiaryarena.com/_next/static/media/background-red.21d3f4bd.png); box-shadow: none; }
-  button:active:not(:disabled) { border-image-source: url(https://bestiaryarena.com/_next/static/media/1-frame-pressed.e3fabbc5.png); box-shadow: none; }
+  #stick { position: sticky; top: 0; z-index: 20; margin-bottom: 3px; padding: 4px 0 2px; background: #2f2f2f url(https://bestiaryarena.com/_next/static/media/background-regular.b0337118.png); }
+  section { border-radius: 0; padding: 6px; margin-bottom: 3px; border: 1px solid #0c0c0c; border-image: url(https://bestiaryarena.com/_next/static/media/1-frame-pressed.e3fabbc5.png) 1/1px/0 repeat; background: #202020 url(https://bestiaryarena.com/_next/static/media/background-dark.95edca67.png); box-shadow: none; }
+  button { font: inherit; cursor: pointer; padding: 5px 9px; border-radius: 0; color: var(--bright); text-shadow: 0 1px 0 #000; border: 1px solid #5c5c5c; border-image: url(https://bestiaryarena.com/_next/static/media/1-frame.f1ab7b00.png) 1/1px/0 repeat; background: #3e3e3e url(https://bestiaryarena.com/_next/static/media/background-regular.b0337118.png); box-shadow: none; }
+  button.primary { border-color: #3f8f50; border-image-source: url(https://bestiaryarena.com/_next/static/media/1-frame-green.fe32d59c.png); background: #2f6f3e url(https://bestiaryarena.com/_next/static/media/background-green.be515334.png); box-shadow: none; }
+  button.danger { border-color: #a04040; border-image-source: url(https://bestiaryarena.com/_next/static/media/1-frame-red.946aade9.png); background: #7a2b2b url(https://bestiaryarena.com/_next/static/media/background-red.21d3f4bd.png); box-shadow: none; }
+  button:active:not(:disabled) { background: #2e2e2e; border-image-source: url(https://bestiaryarena.com/_next/static/media/1-frame-pressed.e3fabbc5.png); box-shadow: none; }
   button.chosen { border-image-source: url(https://bestiaryarena.com/_next/static/media/1-frame-pressed.e3fabbc5.png); background: #202020 url(https://bestiaryarena.com/_next/static/media/background-dark.95edca67.png); color: var(--accent); }
   button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid rgb(160, 160, 255); outline-offset: 0; }
   input[type=checkbox] { -webkit-appearance: none; appearance: none; margin: 0; border-radius: 0; background: #1e2023 center / 50% 50% no-repeat; border: 2px solid #5a5f67; box-shadow: inset 1px 1px 0 rgba(0,0,0,.6); cursor: pointer; }
@@ -194,7 +143,7 @@
 
   /* Tabs as in the game: the open tab shares the panel's surface and joins it. The bar sits at the bottom (thumb
      reach), so the frame images are flipped and the tabs hang from the panel's lower edge. */
-  #applyBar { background: #2f2f2f url(https://bestiaryarena.com/_next/static/media/background-regular.b0337118.png); border-top: 1px solid #0c0c0c; }
+  #applyBar { padding: 5px 6px; background: #2f2f2f url(https://bestiaryarena.com/_next/static/media/background-regular.b0337118.png); border-top: 1px solid #0c0c0c; }
   #dockEdge { height: 2px; border: solid #0c0c0c; border-width: 0 0 2px; border-image: url(https://bestiaryarena.com/_next/static/media/2-frame.19f492c2.png) 2/0 0 2px/0 repeat; }
   #tabBar { position: relative; display: flex; margin-top: -2px; padding: 0 2px 3px; overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; scrollbar-width: none; }
   #tabBar::-webkit-scrollbar { display: none; }
@@ -207,12 +156,10 @@
   .tab:not(.active) img { opacity: .75; }
   .tab.dirty::after { content: ''; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; background: var(--yellow); box-shadow: 0 0 0 1px #0c0c0c; }
 
-  .conn-line .status { display: flex; align-items: center; }
+  .conn-line .status { flex: 1 1 auto; display: flex; align-items: center; }
   .slot-info, .stat-row { scroll-margin-bottom: calc(var(--dock-h) + 8px); }
   .conn-line img { width: 24px; height: 24px; align-self: center; flex: none; }
   .row.tight > * { flex: 1 1 0; }
-  .live-row .mod-state { flex: none; color: var(--dim); }
-  .live-row .mod-state.on { color: var(--green); }
 
   /* Loot and creature tiles, as the game's 34px slots at 1.5x (whole pixels on 2x screens) */
   .slot-title { margin: 6px 0 3px; color: var(--dim); }
@@ -236,7 +183,10 @@
   .slot-rate.left { right: auto; left: 1px; }
   .slot-info { margin: 6px 0 2px; padding: 4px 6px; background: #151515; box-shadow: inset 0 0 0 1px #0c0c0c; }
   .slot-info .stat-row:last-child { border-bottom: 0; }
-  .r2 { color: #60c060; } .r3 { color: rgb(32, 160, 255); } .r4 { color: rgb(255, 104, 255); } .r5 { color: rgb(240, 240, 0); }
+  .r2 { color: #60c060; }
+  .r3 { color: rgb(32, 160, 255); }
+  .r4 { color: rgb(255, 104, 255); }
+  .r5 { color: rgb(240, 240, 0); }
 </style>
 </head>
 <body>
@@ -362,7 +312,7 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.8.0';
+const PAGE_VERSION = '1.8.1';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
 let idToken = null, idExpires = 0;
@@ -727,12 +677,8 @@ function renderLive(s) {
   if (!live.length) list.append(mk('div', { className: 'dim', textContent: 'No raids live right now' }));
   live.forEach((r) => {
     const on = enabled.has(r.n);
-    const row = mk('div', { className: 'mod-row mod-sum live-row' },
-      mk('label', { textContent: r.n + (r.x ? ' (' + timeLeft(r.x) + ')' : '') }),
-      mk('span', { className: 'mod-state' + (on ? ' on' : ''), textContent: on ? 'Selected' : 'Not selected' }),
-      mk('button', { type: 'button', textContent: 'Open' }));
-    row.addEventListener('click', () => { $('search').value = r.n; setRaidShow('all'); selectTab('raid'); });
-    list.append(row);
+    list.append(summaryRow(r.n + (r.x ? ' (' + timeLeft(r.x) + ')' : ''), on ? 'Selected' : 'Not selected', on,
+      () => { $('search').value = r.n; setRaidShow('all'); selectTab('raid'); }));
   });
   const names = new Set(live.map((r) => r.n));
   document.querySelectorAll('#raidList .raid').forEach((row) => {
@@ -1052,6 +998,21 @@ function mk(tag, props, ...kids) {
   kids.forEach((k) => { if (k !== null && k !== undefined) e.append(k); });
   return e;
 }
+// Home tab row: name, state (green when on) and Open; the whole row is the tap target.
+function summaryRow(name, state, on, open) {
+  const row = mk('div', { className: 'mod-row mod-sum' },
+    mk('label', { textContent: name }),
+    mk('span', { className: 'mod-state' + (on ? ' on' : ''), textContent: state }),
+    mk('button', { type: 'button', textContent: 'Open' }));
+  row.addEventListener('click', open);
+  return row;
+}
+const statRow = (label, value, cls) => mk('div', { className: 'stat-row' }, mk('span', { className: cls || '', textContent: label }), mk('b', { textContent: value }));
+// "Label: value" -> [label, value], else null
+function statParts(field) {
+  const m = /^([^:]{1,40}):\s(.+)$/.exec(String(field && field.label || ''));
+  return m && [m[1], m[2]];
+}
 const modPanel = (id) => document.querySelector('#tab-mods .mod-panel[data-mod="' + id + '"]');
 
 function setModDirty(id, on) {
@@ -1060,6 +1021,7 @@ function setModDirty(id, on) {
   syncApplyBar();
 }
 
+const modTitle = (id) => String(modConfigs[id].title || id).slice(0, 30);
 const tabScroll = {}; // each tab keeps its own scroll position
 function selectTab(id) {
   const changed = id !== activeTab;
@@ -1068,6 +1030,8 @@ function selectTab(id) {
   $('tab-home').classList.toggle('hidden', id !== 'home');
   $('tab-raid').classList.toggle('hidden', id !== 'raid');
   document.querySelectorAll('#tab-mods .mod-panel').forEach((p) => p.classList.toggle('hidden', p.dataset.mod !== id));
+  // Only the open tab is drawn; this also runs on every new state, so it stays current. Unsaved edits are kept.
+  if (modPanel(id) && !modDirty[id] && modSignature(modConfigs[id]) !== modSig[id]) fillPanel(id);
   document.querySelectorAll('#tabBar .tab').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === id);
     b.setAttribute('aria-selected', String(b.dataset.tab === id));
@@ -1106,7 +1070,7 @@ function buildTabBar(ids) {
   bar.dataset.ids = all.join(',');
   bar.textContent = '';
   all.forEach((id) => {
-    const title = id === 'home' ? 'Home' : id === 'raid' ? 'Raid Hunter' : String(modConfigs[id].title || id).slice(0, 30);
+    const title = id === 'home' ? 'Home' : id === 'raid' ? 'Raid Hunter' : modTitle(id);
     const [label, icon] = Object.prototype.hasOwnProperty.call(TAB_LOOK, id) ? TAB_LOOK[id] : [title.slice(0, 14), GAME_ICONS + 'info.png'];
     const b = mk('button', { type: 'button', className: 'tab', title }, mk('img', { alt: '', onload() { if (this.naturalHeight <= 12) this.width = this.naturalWidth * 2; }, src: icon }), mk('span', { textContent: label }));
     b.dataset.tab = id;
@@ -1425,7 +1389,7 @@ function fieldNumMap(field, value) {
   return wrap;
 }
 
-/* loot tiles: field { type: 'slots', label, items: [{ name, count, rarity, rate, art, stat?, shiny?, sealed?, parts }] }
+/* loot tiles: field { type: 'slots', label, items: [{ name, count, rarity, rate, art, stat?, shiny?, sealed?, parts? | tier? }] }
    art: { id, size? } item sprite sheet | { card: 'outfit'|'mount', id } Codex art | { src } path on the game's site. */
 const GAME = 'https://bestiaryarena.com';
 const NO_ART = GAME + '/assets/icons/bag.png'; // a drop without a picture of its own
@@ -1485,9 +1449,9 @@ function fieldSlots(modId, field) {
   const showInfo = (item, slot) => {
     info.textContent = '';
     info.append(mk('div', { className: 'r' + rarityOf(item.rarity), textContent: String(item.name) + ': ' + exactNum(item.count) + (item.rate ? ' (in ' + item.rate + ' of battles)' : '') }));
-    (Array.isArray(item.parts) ? item.parts : []).forEach((p) => info.append(mk('div', { className: 'stat-row' },
-      mk('span', { className: 'r' + rarityOf(p.rarity), textContent: String(p.name) }),
-      mk('b', { textContent: exactNum(p.count) + (p.rate ? ' (' + p.rate + ')' : '') }))));
+    if (item.tier) info.append(mk('div', { textContent: String(item.tier) }));
+    (Array.isArray(item.parts) ? item.parts : []).forEach((p) =>
+      info.append(statRow(String(p.name), exactNum(p.count) + (p.rate ? ' (' + p.rate + ')' : ''), 'r' + rarityOf(p.rarity))));
     info.classList.remove('hidden');
     slot.setAttribute('aria-pressed', 'true');
   };
@@ -1595,8 +1559,8 @@ function fillPanel(modId) {
   (mod.schema || []).forEach((field) => {
     if (!field || typeof field !== 'object') return;
     if (field.type === 'stat') {
-      const stat = /^([^:]{1,40}):\s(.+)$/.exec(String(field.label || ''));
-      if (stat) body.append(mk('div', { className: 'stat-row' }, mk('span', { textContent: stat[1] }), mk('b', { textContent: stat[2] })));
+      const stat = statParts(field);
+      if (stat) body.append(statRow(...stat));
       return;
     }
     if (field.type === 'slots') { body.append(fieldSlots(modId, field)); return; }
@@ -1604,11 +1568,8 @@ function fillPanel(modId) {
       // Read-only mods (Hunt Analyzer) send their numbers as "Label: value" headings: draw them as rows.
       const note = /^read-only:\s*(.+)$/i.exec(String(field.label || ''));
       if (note) { body.append(mk('div', { className: 'field-note', textContent: note[1] })); return; }
-      const stat = /^([^:]{1,40}):\s(.+)$/.exec(String(field.label || ''));
-      if (stat && readOnly) {
-        body.append(mk('div', { className: 'stat-row' }, mk('span', { textContent: stat[1] }), mk('b', { textContent: stat[2] })));
-        return;
-      }
+      const stat = readOnly && statParts(field);
+      if (stat) { body.append(statRow(...stat)); return; }
       // "Title (explanation)" becomes a short heading with the explanation as a grey line under it.
       const m = /^(.+?)\s*\((.+)\)$/.exec(String(field.label || ''));
       body.append(mk('div', { className: 'region', textContent: m ? m[1] : (field.label || '') }));
@@ -1747,8 +1708,8 @@ function modHeadline(mod) {
   const bool = first && first.type === 'bool' ? first : null;
   if (!first || isReportFilter(mod)) {
     // Report: show its first stat line (Hunt Analyzer: battles).
-    const line = schema.map((f) => /^([^:]{1,40}):\s(.+)$/.exec(String(f && f.label || ''))).find((m) => m && !/^read-only$/i.test(m[1]));
-    return { text: line ? line[1] + ' ' + line[2] : '', on: false };
+    const line = schema.map(statParts).find((m) => m && !/^read-only$/i.test(m[0]));
+    return { text: line ? line.join(' ') : '', on: false };
   }
   if (sel) {
     const i = (sel.options || []).map(String).indexOf(String(cfg[sel.key] ?? ''));
@@ -1765,12 +1726,7 @@ function renderModSummary(ids) {
   list.textContent = '';
   ids.forEach((id) => {
     const head = modHeadline(modConfigs[id]);
-    const row = mk('div', { className: 'mod-row mod-sum' },
-      mk('label', { textContent: String(modConfigs[id].title || id).slice(0, 30) }),
-      mk('span', { className: 'mod-state' + (head.on ? ' on' : ''), textContent: head.text }),
-      mk('button', { type: 'button', textContent: 'Open' }));
-    row.addEventListener('click', () => selectTab(id));
-    list.append(row);
+    list.append(summaryRow(modTitle(id), head.text, head.on, () => selectTab(id)));
   });
   $('modSummary').classList.toggle('hidden', !ids.length);
 }
@@ -1793,11 +1749,9 @@ function renderConfigs(s) {
   renderModSummary(ids);
   document.querySelectorAll('#tab-mods .mod-panel').forEach((p) => { if (!ids.includes(p.dataset.mod)) p.remove(); });
   ids.forEach((id) => {
-    const sig = modSignature(parsed[id]);
-    if (!modPanel(id)) { createPanel(id); fillPanel(id); }
-    else if (sig !== modSig[id]) {
-      if (!modDirty[id]) fillPanel(id);
-      else if (!(pending && pending.meta && pending.meta.mod === id)) { // while our own Apply is on its way, the change is ours
+    if (!modPanel(id)) createPanel(id);
+    if (modDirty[id] && modSignature(parsed[id]) !== modSig[id]) {
+      if (!(pending && pending.meta && pending.meta.mod === id)) { // while our own Apply is on its way, the change is ours
         show(modPanel(id).querySelector('[data-role="msg"]'), 'These settings changed on the PC. "Undo changes" loads them; your edits stay until then.', 'warn');
       }
     }
