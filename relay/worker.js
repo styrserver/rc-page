@@ -1,4 +1,4 @@
-// SuperMod Remote relay: introduces a phone to its PC, then WebRTC connects them directly.
+// SuperMods Remote relay: introduces a phone to its PC, then WebRTC connects them directly.
 // wss://<host>/v1/<room>, room = 32 hex characters. Everything one socket sends goes to the others in the same
 // room. Nothing is stored or logged. The relay is not trusted: both ends sign or encrypt every message.
 const ROOM_PATH = /^\/v1\/([0-9a-f]{32})$/;

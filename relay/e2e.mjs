@@ -23,7 +23,7 @@ engine = put(engine, `const LK_PAGE_ORIGIN = 'https://styrserver.github.io';`, `
 const ms = readFileSync(join(EXT, 'mods/Super_Mods/Mod_Settings.js'), 'utf8').replace(/\r\n/g, '\n');
 const cut = (a, b) => ms.slice(ms.indexOf(a), ms.indexOf(b, ms.indexOf(a)));
 const uiHtml = cut('<div id="remote-link-section"', '`;\n        rightColumn.appendChild(remoteContent)');
-const uiJs = cut('// SuperMod Remote for everyone: pair', '// Admin-only SuperMod Remote. The engine lives in');
+const uiJs = cut('// SuperMods Remote for everyone: pair', '// Admin sign-in for chat moderation (window');
 const words = JSON.parse(readFileSync(join(EXT, 'assets/locales/en-US.json'), 'utf8')).mods.betterUI;
 const pcHtml = `<!DOCTYPE html><meta charset="utf-8"><body style="background:#222;width:420px;font-family:sans-serif"><div id="c"></div><script>
 window.applied = 0;
@@ -100,7 +100,7 @@ try {
   check('relay: own origin in, foreign or missing origin out', codes.join() === '101,403,403', codes.join());
 
   const pc = await tab(PC + '/pc'), a = await phoneTab(), b = await phoneTab();
-  check('page: pairing shown, admin form hidden', await a.js(`!$('pairBox').classList.contains('hidden') && $('loginBox').classList.contains('hidden')`));
+  check('page: pairing shown', await a.js(`!$('pairBox').classList.contains('hidden') && $('app').classList.contains('hidden')`));
   let code = await newCode(pc);
   check('code has 16 characters', /^([0-9A-Z]{4}-){3}[0-9A-Z]{4}$/.test(code), code);
   check('code is on screen in Mod Settings', await until('shown', () => pc.js(`document.querySelector('#remote-link-code').textContent === '${code}' && document.querySelector('#remote-link-code').offsetHeight > 0`), 3000));
@@ -130,6 +130,7 @@ try {
   check('one code pairs one phone', (await info(pc)).phones.length === 1 && !await b.js('!!linkOf()'));
   await b.go(PAGE + '/rc-page/');
 
+  check('one phone only: no second pairing', await pc.js(`document.querySelector('#remote-link-pair').offsetHeight === 0 && SuperModLink.startPairing().then(() => false, (e) => e.message === 'max-phones')`));
   check('2-step setup asked', await unlock(a), await a.js(`$('conn').textContent`));
   await a.shot('phone-2step');
   await a.js(`linkSend({ t: 'cmd', command: { cmd: 'setConfig', nonce: 'early', ts: Date.now(), args: '{"mod":"demo","config":{}}' } })`);
@@ -182,7 +183,7 @@ try {
   await pc2.js(`document.querySelector('#remote-link-yes').click()`);
   await unlock(b); await b.js(`$('unlockBtn').click()`); await online(b);
   await b.js(`$('logoutBtn').click()`);
-  check('Sign out on the phone removes it from the PC', await until('gone', async () => (await info(pc2)).phones.length === 0));
+  check('Unpair on the phone removes it from the PC', await until('gone', async () => (await info(pc2)).phones.length === 0));
 } catch (e) {
   check('test ran to the end', false, e.stack);
 } finally {
