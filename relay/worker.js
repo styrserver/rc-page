@@ -15,6 +15,10 @@ export default {
     const extra = (env.EXTRA_ORIGINS || '').split(',');
     const origin = request.headers.get('Origin') || '';
     if (!ORIGINS.has(origin) && !(origin && extra.includes(origin))) return new Response('Forbidden', { status: 403 });
+    // New connections per minute and network, see wrangler.toml. One IPv6 customer has a whole /64.
+    const ip = request.headers.get('CF-Connecting-IP') || '';
+    const network = ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip;
+    if (!(await env.CONNECTS.limit({ key: network })).success) return new Response('Too many connections', { status: 429 });
     return env.ROOMS.get(env.ROOMS.idFromName(match[1])).fetch(request);
   }
 };
