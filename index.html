@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://bestiaryarena.com; font-src https://bestiaryarena.com; connect-src 'self' https://vip-list-messages-default-rtdb.europe-west1.firebasedatabase.app https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://bestiaryarena.com; font-src https://bestiaryarena.com; connect-src 'self' wss://supermod-remote-relay.supermodsremote.workers.dev https://vip-list-messages-default-rtdb.europe-west1.firebasedatabase.app https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <title>SuperMod Remote</title>
 <link rel="icon" type="image/png" href="icon-32.png">
 <link rel="apple-touch-icon" href="icon-128.png">
@@ -219,8 +219,26 @@
   </div>
   </div>
 
+  <section id="unlockBox" class="hidden">
+    <h2 id="unlockTitle">2-step verification</h2>
+    <p id="unlockText" style="margin:0 0 10px"></p>
+    <div class="row"><button id="unlockBtn" class="primary">Unlock</button></div>
+    <div id="unlockMsg" class="status bad hidden" style="margin-top:10px"></div>
+  </section>
+
+  <section id="pairBox" class="hidden">
+    <h2>Pair with your PC</h2>
+    <p class="dim" style="margin:0 0 6px">On the PC: Mod Settings, Remote, Pair a phone.</p>
+    <label for="pairCode">Code shown on the PC</label>
+    <input id="pairCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="XXXX-XXXX-XXXX-XXXX">
+    <label for="pairName">Name for this phone</label>
+    <input id="pairName" type="text" autocomplete="off" maxlength="30" value="Phone">
+    <div class="row" style="margin-top:10px"><button id="pairBtn" class="primary">Pair</button><button id="adminBtn" type="button" style="flex:none">Admin sign in</button></div>
+    <div id="pairMsg" class="status hidden" role="status" style="margin-top:10px"></div>
+  </section>
+
   <section id="loginBox">
-    <h2>Sign in</h2>
+    <h2>Admin sign in</h2>
     <label for="email">Email</label>
     <input id="email" type="email" autocomplete="username">
     <label for="password">Password</label>
@@ -316,10 +334,10 @@ const CMD_TIMEOUT_MS = 20000;
 const IDLE_MS = 90000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '1.8.2';
+const PAGE_VERSION = '1.9.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMod Remote v' + PAGE_VERSION;
-let idToken = null, idExpires = 0;
+let idToken = null, idExpires = 0; // admin sign-in only; a paired phone uses the direct link below
 let streamAbort = null, idleTimer = null, running = false, connected = false;
 let currentState = null;
 let pending = null; // { nonce, timer }
@@ -360,7 +378,7 @@ function presenceOnline(p) {
 // Event log (phone has no console): status lines of the connection, commands and sign-in, plus uncaught errors.
 const LOG_MAX = 80;
 const logLines = [];
-const LOGGED = new Set(['conn', 'cmdMsg', 'loginMsg']);
+const LOGGED = new Set(['conn', 'cmdMsg', 'loginMsg', 'pairMsg', 'unlockMsg']);
 function plog(text) {
   const t = new Date().toTimeString().slice(0, 8);
   const line = t + ' ' + String(text).replace(/\s+/g, ' ').slice(0, 300);
@@ -407,6 +425,11 @@ function renderSavedDevices() {
   box.classList.toggle('hidden', !savedDevices().length);
 }
 function updatePcBox() {
+  if (linkOf()) { // one paired PC: nothing to choose
+    $('deviceForm').classList.add('hidden');
+    $('changeBtn').classList.add('hidden');
+    return;
+  }
   renderSavedDevices();
   const has = !!device();
   $('deviceForm').classList.toggle('hidden', has && !changeOpen);
@@ -551,7 +574,7 @@ function onNodeEvent(block) {
   if (path === '/command' || path.startsWith('/command/')) return;
   fetchNode();
 }
-function startStream() { stopStream(); synced = false; running = true; streamLoop(streamGen); }
+function startStream() { stopStream(); synced = false; running = true; (linkOf() ? linkLoop : streamLoop)(streamGen); }
 
 // One read of the device node: { presence, state, command }.
 async function fetchNode() {
@@ -954,7 +977,8 @@ function resolvePending(result) {
 }
 async function sendCommand(cmd, args, meta) {
   if (pending) return;
-  if (!device()) { show($('cmdMsg'), 'No PC connected. Enter the device name first.', 'bad'); return; }
+  const linked = !!linkOf();
+  if (!linked && !device()) { show($('cmdMsg'), 'No PC connected. Enter the device name first.', 'bad'); return; }
   const nonce = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
   if (!synced && cmd !== 'getState') { show($('cmdMsg'), 'Waiting for the PC settings. Press Refresh.', 'bad'); return; }
   const command = { cmd, nonce, ts: nowMs() };
@@ -962,7 +986,7 @@ async function sendCommand(cmd, args, meta) {
   setButtons(true);
   // Claimed before any await, so a second tap meanwhile is ignored (the timer is set below).
   pending = { nonce, cmd, meta, timer: null };
-  if (Date.now() - skewAt > 300000) {
+  if (!linked && Date.now() - skewAt > 300000) {
     try { await syncClock(); } catch (_) { /* the write below reports a dead session */ }
     command.ts = nowMs();
   }
@@ -979,7 +1003,8 @@ async function sendCommand(cmd, args, meta) {
     }, CMD_TIMEOUT_MS)
   };
   try {
-    await db('PUT', 'command', command);
+    if (linked) linkSend({ t: 'cmd', command });
+    else await db('PUT', 'command', command);
   } catch (e) {
     clearTimeout(pending.timer); pending = null; setButtons(false);
     show($('cmdMsg'), (CMD_FAIL[cmd] || 'Send failed') + ': ' + e.message, 'bad');
@@ -1774,9 +1799,263 @@ $('dock').addEventListener('click', (e) => {
   selectTab(tab.dataset.tab);
 });
 
+/* ---------- direct link to the PC (no account, no database) ---------- */
+// Pairing: the one-time code gives both sides the same relay room and AES key; the PC's owner presses Allow.
+// Connecting: signed offer and answer through the relay, then a WebRTC channel straight to the PC.
+// The PC side is window.SuperModLink in content/client.js of the extension. Keep both in step.
+const RELAY_URL = 'wss://supermod-remote-relay.supermodsremote.workers.dev'; // wss:// address of the relay (relay/worker.js); empty = pairing is hidden
+const K_LINK = 'rcPageLink'; // { id, room, pub }: this phone's id, the PC's room and the PC's public key
+const EC = { name: 'ECDSA', namedCurve: 'P-256' };
+const EC_SIGN = { name: 'ECDSA', hash: 'SHA-256' };
+const PAIR_WAIT_MS = 5 * 60 * 1000;
+const enc = new TextEncoder();
+const toHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+const toB64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
+const fromB64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+const b64url = (b) => toB64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fromB64url = (t) => fromB64(t.replace(/-/g, '+').replace(/_/g, '/'));
+const randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
+
+function linkOf() {
+  const v = parseJson(localStorage.getItem(K_LINK), null);
+  return v && typeof v.id === 'string' && typeof v.room === 'string' && typeof v.pub === 'string' ? v : null;
+}
+const hasSession = () => !!(linkOf() || localStorage.getItem(K_REFRESH));
+
+// This phone's private key lives in IndexedDB and can not be exported.
+function idb(mode, run) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open('supermod-remote', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('keys');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const base = open.result;
+      const tx = base.transaction('keys', mode);
+      const req = run(tx.objectStore('keys'));
+      tx.oncomplete = () => { base.close(); resolve(req.result); };
+      tx.onabort = tx.onerror = () => { base.close(); reject(tx.error); };
+    };
+  });
+}
+
+function openRelay(room, onMessage, onClose) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(RELAY_URL + '/v1/' + room);
+    const timer = setTimeout(() => ws.close(), 15000);
+    ws.onopen = () => { clearTimeout(timer); resolve(ws); };
+    ws.onclose = () => { clearTimeout(timer); reject(new Error('no connection to the relay')); if (onClose) onClose(); };
+    ws.onmessage = (e) => { const m = parseJson(e.data, null); if (m) onMessage(m); };
+  });
+}
+
+async function pairWithCode(raw, name) {
+  const code = raw.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  if (!/^[0-9A-HJKMNP-TV-Z]{16}$/.test(code)) throw new Error('the code has 16 letters and digits');
+  const base = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('ba-remote-pair-v1'), iterations: 200000 }, base, 384));
+  const key = await crypto.subtle.importKey('raw', bits.slice(16), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  const keys = await crypto.subtle.generateKey(EC, false, ['sign', 'verify']);
+  const nonce = toHex(randomBytes(12));
+  let ws;
+  try {
+    const reply = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('no answer from the PC. Is the code still shown there?')), PAIR_WAIT_MS);
+      const settle = (fn) => (v) => { clearTimeout(timer); fn(v); };
+      openRelay(toHex(bits.slice(0, 16)), async (m) => {
+        if (m.k !== 'pc') return;
+        try {
+          const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(m.iv), additionalData: enc.encode('pc') }, key, fromB64(m.ct));
+          const r = JSON.parse(new TextDecoder().decode(plain));
+          if (r.nonce === nonce) settle(resolve)(r);
+        } catch (_) { /* not from our PC */ }
+      }, () => settle(reject)(new Error('the relay closed the connection'))).then(async (socket) => {
+        ws = socket;
+        const iv = randomBytes(12);
+        const data = { name, nonce, pub: toB64(await crypto.subtle.exportKey('spki', keys.publicKey)) };
+        const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode('phone') }, key, enc.encode(JSON.stringify(data)));
+        socket.send(JSON.stringify({ k: 'phone', iv: toB64(iv), ct: toB64(ct) }));
+        show($('pairMsg'), 'Press Allow on the PC.', 'warn');
+      }).catch(settle(reject));
+    });
+    if (!reply.ok) throw new Error('the PC refused this phone');
+    await idb('readwrite', (store) => store.put(keys, 'phone'));
+    localStorage.setItem(K_LINK, JSON.stringify({ id: reply.id, room: reply.room, pub: reply.pub }));
+  } finally { if (ws) ws.close(); }
+}
+
+let linkChannel = null;
+function linkSend(data) {
+  if (!linkChannel || linkChannel.readyState !== 'open') throw new Error('not connected to the PC');
+  const text = JSON.stringify(data);
+  for (let i = 0; i < text.length; i += 16000) linkChannel.send((i + 16000 < text.length ? '+' : '.') + text.slice(i, i + 16000));
+}
+
+// One connection attempt; resolves when the connection has ended. Throws an error with .permanent when pairing again is the only fix.
+async function linkConnect(link, ctrl) {
+  const keys = await idb('readonly', (store) => store.get('phone'));
+  if (!keys) { const e = new Error('this phone lost its key. Pair again.'); e.permanent = true; throw e; }
+  const pcKey = await crypto.subtle.importKey('spki', fromB64(link.pub), EC, false, ['verify']);
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] });
+  let ws = null, timer = null;
+  try {
+    await new Promise((resolve, reject) => {
+      const sid = toHex(randomBytes(12));
+      const fail = (text, permanent) => { const e = new Error(text); e.permanent = !!permanent; reject(e); };
+      const arm = (ms, text) => { clearTimeout(timer); timer = setTimeout(() => fail(text), ms); };
+      ctrl.signal.addEventListener('abort', () => resolve());
+      const ch = pc.createDataChannel('remote');
+      let inbox = '';
+      ch.onmessage = ({ data }) => {
+        inbox += data.slice(1);
+        if (data[0] === '+' || ctrl.signal.aborted) return;
+        const m = parseJson(inbox, null);
+        inbox = '';
+        if (!m) return;
+        if (m.t === 'removed') fail('this phone was removed on the PC. Pair again.', true);
+        else if (m.t === 'auth') {
+          clearTimeout(timer); // now it waits for the person
+          if (m.need === 'pair') fail('2-step verification was not set up in time. Pair again.', true);
+          else askPasskey(m);
+        } else onLinkMessage(m, () => arm(75000, 'the PC stopped answering'));
+      };
+      ch.onopen = () => { linkChannel = ch; if (ws) ws.close(); };
+      ch.onclose = () => fail('the PC closed the connection');
+      pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') fail('no direct connection. Try the same Wi-Fi as the PC.'); };
+      arm(15000, 'PC not reachable. Is the game open and the remote on?');
+      (async () => {
+        await pc.setLocalDescription(await pc.createOffer());
+        await new Promise((done) => {
+          const check = () => { if (pc.iceGatheringState === 'complete') done(); };
+          pc.addEventListener('icegatheringstatechange', check);
+          setTimeout(done, 3000);
+          check();
+        });
+        ws = await openRelay(link.room, async (m) => {
+          if ((m.k !== 'answer' && m.k !== 'unknown') || typeof m.body !== 'string') return;
+          const body = parseJson(m.body, {});
+          if (body.sid !== sid || pc.signalingState !== 'have-local-offer') return;
+          if (!await crypto.subtle.verify(EC_SIGN, pcKey, fromB64(m.sig), enc.encode(m.k + '|' + link.room + '|' + m.body))) return;
+          if (m.k === 'unknown') { fail('this phone was removed on the PC. Pair again.', true); return; }
+          arm(20000, 'no direct connection. Try the same Wi-Fi as the PC.');
+          await pc.setRemoteDescription({ type: 'answer', sdp: body.sdp });
+        });
+        if (ctrl.signal.aborted) return;
+        const body = JSON.stringify({ sid, sdp: pc.localDescription.sdp });
+        const sig = toB64(await crypto.subtle.sign(EC_SIGN, keys.privateKey, enc.encode('offer|' + link.room + '|' + body)));
+        ws.send(JSON.stringify({ k: 'offer', from: link.id, body, sig }));
+      })().catch(reject);
+    });
+  } finally {
+    clearTimeout(timer);
+    linkChannel = null;
+    $('unlockBox').classList.add('hidden');
+    if (ws) ws.close();
+    pc.close();
+  }
+}
+
+function onLinkMessage(m, alive) {
+  alive();
+  if (m.t === 'ready') {
+    clockSkew = m.now - Date.now();
+    lastPresence = { id: 'link', at: m.now };
+    connected = true;
+    $('unlockBox').classList.add('hidden');
+    show($('conn'), 'Connected to your PC', 'ok');
+    if (!synced) sendCommand('getState', undefined, { auto: true });
+  } else if (m.t === 'beat') {
+    lastPresence = { id: 'link', at: m.now };
+  } else if (m.t === 'state') {
+    lastPresence = { id: 'link', at: nowMs() };
+    currentState = m.state;
+    renderState(m.state);
+    if (m.state.result && pending && m.state.result.nonce === pending.nonce) resolvePending(m.state.result);
+  }
+}
+
+// 2-step verification: the PC checks a passkey (fingerprint, face or phone passcode). Browsers want a tap first.
+function askPasskey(m) {
+  const enroll = m.need === 'enroll';
+  $('unlockTitle').textContent = enroll ? 'Set up 2-step verification' : '2-step verification';
+  $('unlockText').textContent = enroll
+    ? 'Your PC asks for a fingerprint, face or passcode when this phone connects.'
+    : 'Confirm it is you to control the PC.';
+  $('unlockBtn').textContent = enroll ? 'Set up' : 'Unlock';
+  $('unlockMsg').className = 'status hidden';
+  $('unlockBox').classList.remove('hidden');
+  show($('conn'), enroll ? 'Set up 2-step verification below' : 'Unlock below', 'warn');
+  $('unlockBtn').disabled = false;
+  $('unlockBtn').onclick = async () => {
+    $('unlockBtn').disabled = true;
+    try {
+      if (!window.PublicKeyCredential) throw new Error('this browser has no passkeys. Use another browser, or turn 2-step off on the PC.');
+      const challenge = fromB64url(m.challenge);
+      if (enroll) {
+        const c = await navigator.credentials.create({ publicKey: {
+          challenge, rp: { name: 'SuperMod Remote' }, user: { id: randomBytes(16), name: 'SuperMod Remote', displayName: 'SuperMod Remote' },
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }], attestation: 'none', timeout: 110000,
+          authenticatorSelection: { userVerification: 'required', residentKey: 'discouraged' }
+        } });
+        linkSend({ t: 'enroll', id: b64url(c.rawId), pub: toB64(c.response.getPublicKey()) });
+      } else {
+        const c = await navigator.credentials.get({ publicKey: {
+          challenge, allowCredentials: [{ type: 'public-key', id: fromB64url(m.id) }], userVerification: 'required', timeout: 110000
+        } });
+        linkSend({ t: 'passkey', clientData: toB64(c.response.clientDataJSON), authData: toB64(c.response.authenticatorData), sig: toB64(c.response.signature) });
+      }
+    } catch (e) {
+      $('unlockBtn').disabled = false;
+      show($('unlockMsg'), e.name === 'NotAllowedError' ? 'Cancelled or timed out. Try again.' : 'Failed: ' + e.message, 'bad');
+    }
+  };
+}
+
+async function linkLoop(gen) {
+  const alive = () => running && gen === streamGen;
+  let backoff = 1000;
+  while (alive()) {
+    const link = linkOf();
+    if (!link) return;
+    const ctrl = new AbortController();
+    streamAbort = ctrl;
+    let reason = 'Reconnecting...';
+    show($('conn'), 'Connecting to your PC...', 'dim');
+    try { await linkConnect(link, ctrl); } catch (e) {
+      if (!alive()) return;
+      if (e.permanent) { signOut(e.message[0].toUpperCase() + e.message.slice(1)); return; }
+      reason = e.message[0].toUpperCase() + e.message.slice(1);
+    }
+    if (!alive()) return;
+    if (connected) backoff = 1000;
+    connected = false;
+    synced = false;
+    show($('conn'), reason, 'bad');
+    await new Promise((r) => setTimeout(r, backoff));
+    backoff = Math.min(backoff * 2, 30000);
+  }
+}
+
+$('pairBtn').addEventListener('click', async () => {
+  const btn = $('pairBtn'); btn.disabled = true;
+  show($('pairMsg'), 'Looking for the PC...', 'dim');
+  try {
+    await pairWithCode($('pairCode').value, $('pairName').value.trim() || 'Phone');
+    $('pairCode').value = '';
+    $('pairMsg').className = 'status hidden';
+    enterApp();
+  } catch (e) {
+    show($('pairMsg'), 'Pairing failed: ' + e.message, 'bad');
+  } finally { btn.disabled = false; }
+});
+$('pairCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('pairBtn').click(); });
+
 /* ---------- session ---------- */
+let adminOpen = false; // players only see pairing; the sign-in form opens on request
 function showApp(on) {
-  $('loginBox').classList.toggle('hidden', on);
+  $('loginBox').classList.toggle('hidden', on || (!!RELAY_URL && !adminOpen));
+  $('pairBox').classList.toggle('hidden', on || !RELAY_URL);
+  if (!on) $('unlockBox').classList.add('hidden');
   $('app').classList.toggle('hidden', !on);
   $('appTop').classList.toggle('hidden', !on);
   $('dock').classList.toggle('hidden', !on);
@@ -1790,23 +2069,37 @@ document.addEventListener('visibilitychange', () => {
   } else if (pausedByHidden || (!connected && !$('app').classList.contains('hidden'))) {
     // Back in view: reconnect if we paused, or if the stream died while the tab was hidden.
     pausedByHidden = false;
-    if (device() && localStorage.getItem(K_REFRESH)) startStream();
+    if (linkOf() || (device() && localStorage.getItem(K_REFRESH))) startStream();
   }
 });
 function signOut(msg) {
   pausedByHidden = false;
+  const linked = !!linkOf();
+  if (linked) {
+    try { linkSend({ t: 'forget' }); } catch (_) { /* offline: the PC's owner can remove this phone there */ }
+    localStorage.removeItem(K_LINK);
+    idb('readwrite', (store) => store.delete('phone')).catch(() => {});
+    if (pending) { clearTimeout(pending.timer); pending = null; setButtons(false); }
+    currentState = null;
+    lastFormSig = ''; lastCatalogSig = ''; knownRaids = new Set();
+    $('raidList').textContent = '';
+  }
+  // The goodbye above needs a moment on the wire before the channel closes.
+  if (linked && connected) { const ctrl = streamAbort; streamAbort = null; setTimeout(() => ctrl && ctrl.abort(), 300); }
   stopStream();
   lastPresence = null;
   localStorage.removeItem(K_REFRESH);
   idToken = null;
+  adminOpen = !linked;
   showApp(false);
-  if (msg) show($('loginMsg'), msg, 'bad');
+  if (msg) show($(linked ? 'pairMsg' : 'loginMsg'), msg, 'bad');
 }
 async function enterApp() {
   showApp(true);
   $('device').value = device();
   setDirty(false);
   renderState(null);
+  if (linkOf()) { updatePcBox(); startStream(); return; }
   if (!device()) { show($('conn'), 'Enter the device name shown in Mod Settings.', 'dim'); return; }
   changeOpen = false;
   saveDevice(device());
@@ -1820,6 +2113,7 @@ async function enterApp() {
   startStream();
 }
 
+$('adminBtn').addEventListener('click', () => { adminOpen = !adminOpen; showApp(false); });
 $('loginBtn').addEventListener('click', async () => {
   const btn = $('loginBtn'); btn.disabled = true;
   $('loginMsg').className = 'status hidden';
@@ -1901,7 +2195,7 @@ $('search').addEventListener('input', applyFilter);
 // Keep "reported Ns ago" and the live countdowns fresh without touching the form.
 setInterval(() => {
   if ($('app').classList.contains('hidden')) return;
-  if (running && lastPresence && !presenceOnline(lastPresence)) { pcGone('PC disconnected'); return; }
+  if (!linkOf() && running && lastPresence && !presenceOnline(lastPresence)) { pcGone('PC disconnected'); return; }
   if (!currentState) return;
   renderStateBox(currentState);
   renderLive(currentState);
@@ -1922,7 +2216,10 @@ async function checkForNewPage() {
 checkForNewPage();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForNewPage(); });
 ['gesturestart', 'gesturechange', 'gestureend'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault()));
-if (localStorage.getItem(K_REFRESH)) enterApp();
+// A private link carries the code after "#": fill it in, then drop it from the address bar and history.
+const pairHash = /^#pair=([0-9A-Za-z-]{16,24})$/.exec(location.hash);
+if (pairHash) { $('pairCode').value = pairHash[1]; history.replaceState(null, '', location.pathname + location.search); }
+if (hasSession()) enterApp(); else showApp(false);
 </script>
 </body>
 </html>
