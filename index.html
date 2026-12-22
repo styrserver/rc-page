@@ -304,7 +304,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.0.0';
+const PAGE_VERSION = '2.0.1';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -321,7 +321,8 @@ let clockSkew = 0;
 const nowMs = () => Date.now() + clockSkew;
 let lastPresence = null;
 // Event log (phone has no console): status lines of the connection, commands and pairing, plus uncaught errors.
-const LOG_MAX = 80;
+// Never log codes, rooms, keys, or offers and answers (they hold IP addresses): people paste this log elsewhere.
+const LOG_MAX = 150;
 const logLines = [];
 const LOGGED = new Set(['conn', 'cmdMsg', 'pairMsg', 'unlockMsg']);
 function plog(text) {
@@ -724,6 +725,7 @@ function sendCommand(cmd, args, meta) {
   const command = { cmd, nonce, ts: nowMs() };
   if (args !== undefined) command.args = JSON.stringify(args);
   setButtons(true);
+  plog('command: ' + cmd + (args && args.mod ? ' ' + args.mod : ''));
   show($('cmdMsg'), CMD_BUSY[cmd] || 'Sent, waiting for the PC...', 'dim');
   pending = {
     nonce,
@@ -1522,7 +1524,8 @@ function renderConfigs(s) {
 }
 $('logDetails').addEventListener('toggle', () => { $('logBox').textContent = logLines.join('\n'); });
 $('logCopy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(logLines.join('\n')); $('logCopy').textContent = 'Copied'; }
+  const head = 'SuperMods Remote v' + PAGE_VERSION + ', ' + navigator.userAgent + '\n';
+  try { await navigator.clipboard.writeText(head + logLines.join('\n')); $('logCopy').textContent = 'Copied'; }
   catch (_) { $('logBox').textContent = logLines.join('\n'); $('logCopy').textContent = 'Select text to copy'; }
   setTimeout(() => { $('logCopy').textContent = 'Copy log'; }, 2000);
 });
@@ -1644,6 +1647,7 @@ async function linkConnect(link, ctrl) {
         const m = parseJson(inbox, null);
         inbox = '';
         if (!m) return;
+        if (m.t === 'auth') plog('link: PC asks for 2-step ' + m.need);
         if (m.t === 'removed') fail('this phone was removed on the PC. Pair again.', true);
         else if (m.t === 'auth') {
           clearTimeout(timer); // now it waits for the person
@@ -1651,9 +1655,19 @@ async function linkConnect(link, ctrl) {
           else askPasskey(m);
         } else onLinkMessage(m, () => arm(75000, 'the PC stopped answering'));
       };
-      ch.onopen = () => { linkChannel = ch; if (ws) ws.close(); };
+      ch.onopen = () => {
+        linkChannel = ch;
+        if (ws) ws.close();
+        // host = same network, srflx / prflx = through the internet
+        pc.getStats().then((stats) => stats.forEach((s) => {
+          if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') {
+            plog('link: channel open, route ' + ((stats.get(s.localCandidateId) || {}).candidateType || '?') + ' to ' + ((stats.get(s.remoteCandidateId) || {}).candidateType || '?'));
+          }
+        })).catch(() => {});
+      };
       ch.onclose = () => fail('the PC closed the connection');
-      pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') fail('no direct connection. Try the same Wi-Fi as the PC.'); };
+      
+      pc.onconnectionstatechange = () => { plog('link: ' + pc.connectionState); if (pc.connectionState === 'failed') fail('no direct connection. Try the same Wi-Fi as the PC.'); };
       arm(15000, 'PC not reachable. Is the game open and the remote on?');
       (async () => {
         await pc.setLocalDescription(await pc.createOffer());
@@ -1663,11 +1677,14 @@ async function linkConnect(link, ctrl) {
           setTimeout(done, 3000);
           check();
         });
+        const kinds = (pc.localDescription.sdp.match(/ typ \w+/g) || []).map((k) => k.slice(5));
+        plog('link: own routes ' + (kinds.join(', ') || 'none'));
         ws = await openRelay(link.room, async (m) => {
           if ((m.k !== 'answer' && m.k !== 'unknown') || typeof m.body !== 'string') return;
           const body = parseJson(m.body, {});
           if (body.sid !== sid || pc.signalingState !== 'have-local-offer') return;
-          if (!await crypto.subtle.verify(EC_SIGN, pcKey, fromB64(m.sig), enc.encode(m.k + '|' + link.room + '|' + m.body))) return;
+          if (!await crypto.subtle.verify(EC_SIGN, pcKey, fromB64(m.sig), enc.encode(m.k + '|' + link.room + '|' + m.body))) { plog('link: answer with a wrong signature ignored'); return; }
+          plog('link: PC answered (' + m.k + ')');
           if (m.k === 'unknown') { fail('this phone was removed on the PC. Pair again.', true); return; }
           arm(20000, 'no direct connection. Try the same Wi-Fi as the PC.');
           await pc.setRemoteDescription({ type: 'answer', sdp: body.sdp });
@@ -1676,6 +1693,7 @@ async function linkConnect(link, ctrl) {
         const body = JSON.stringify({ sid, sdp: pc.localDescription.sdp });
         const sig = toB64(await crypto.subtle.sign(EC_SIGN, keys.privateKey, enc.encode('offer|' + link.room + '|' + body)));
         ws.send(JSON.stringify({ k: 'offer', from: link.id, body, sig }));
+        plog('link: relay reached, offer sent');
       })().catch(reject);
     });
   } finally {
@@ -1690,6 +1708,7 @@ async function linkConnect(link, ctrl) {
 function onLinkMessage(m, alive) {
   alive();
   if (m.t === 'ready') {
+    plog('link: ready, clock difference ' + Math.round((m.now - Date.now()) / 1000) + ' s');
     clockSkew = m.now - Date.now();
     lastPresence = { id: 'link', at: m.now };
     connected = true;
@@ -1738,6 +1757,7 @@ function askPasskey(m) {
       }
     } catch (e) {
       $('unlockBtn').disabled = false;
+      plog('2-step: ' + e.name);
       show($('unlockMsg'), e.name === 'NotAllowedError' ? 'Cancelled or timed out. Try again.' : 'Failed: ' + e.message, 'bad');
     }
   };
@@ -1795,7 +1815,7 @@ function showApp(on) {
 let pausedByHidden = false;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    if (running) { pausedByHidden = true; stopStream(); }
+    if (running) { plog('link: paused, page hidden'); pausedByHidden = true; stopStream(); }
   } else if (pausedByHidden || (!connected && !$('app').classList.contains('hidden'))) {
     // Back in view: reconnect if we paused, or if the stream died while the tab was hidden.
     pausedByHidden = false;

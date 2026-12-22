@@ -26,7 +26,8 @@ const uiHtml = cut('<div id="remote-link-section"', '`;\n        rightColumn.app
 const uiJs = cut('// SuperMods Remote for everyone: pair', '// Admin sign-in for chat moderation (window');
 const words = JSON.parse(readFileSync(join(EXT, 'assets/locales/en-US.json'), 'utf8')).mods.betterUI;
 const pcHtml = `<!DOCTYPE html><meta charset="utf-8"><body style="background:#222;width:420px;font-family:sans-serif"><div id="c"></div><script>
-window.applied = 0;
+window.applied = 0; window.logs = [];
+['log', 'warn', 'error'].forEach((k) => { const real = console[k]; console[k] = (...a) => { logs.push(a.map((x) => x && x.message || String(x)).join(' ')); real(...a); }; });
 window.BARemoteMods = { demo: { title: 'Demo', signature: () => String(applied), getSchema: () => [], getConfig: () => ({ n: applied, big: '\\u00e9'.repeat(200000) }), apply: () => { applied++; return { ok: true, msg: 'applied' }; } } };
 ${engine}
 const W = ${JSON.stringify(words)}, t = (k) => { const v = W[k.split('.').pop()]; if (!v) throw new Error('missing ' + k); return v; };
@@ -165,6 +166,12 @@ try {
   const answers = await b.js(`(async () => { const got = []; const ws = await openRelay(${JSON.stringify(link.room)}, (m) => got.push(m.k)); ws.send(JSON.stringify({ k: 'offer', from: ${JSON.stringify(link.id)}, body: JSON.stringify({ sid: 's', sdp: 'v=0' }), sig: btoa('x'.repeat(64)) })); await new Promise((r) => setTimeout(r, 1000)); ws.close(); return got; })()`);
   check('offer with a wrong signature ignored', answers.length === 0 && await a.js('connected'), JSON.stringify(answers));
 
+  const pcLog = (await pc.js('logs')).join('\n'), phoneLog = await a.js(`logLines.join('\\n')`);
+  check('PC log tells the story', ['pairing started', 'waiting for Allow', 'relay: online', 'waiting for 2-step setup', '2-step passed', 'passed recently', 'refused', 'wrong signature', 'Command ok'].every((s) => pcLog.includes(s)), pcLog);
+  check('phone log tells the story', ['own routes', 'offer sent', 'PC answered', 'route ', '2-step', 'ready'].every((s) => phoneLog.includes(s)), phoneLog);
+  const secret = [code, code.replace(/-/g, ''), link.room, link.id, link.pub].find((s) => (pcLog + phoneLog).includes(s));
+  check('no secrets or addresses in either log', !secret && !/a=candidate|\b\d+\.\d+\.\d+\.\d+\b/.test(pcLog + phoneLog), pcLog + phoneLog);
+  if (SHOTS) writeFileSync(join(SHOTS, 'logs.txt'), pcLog + '\n\n--- phone\n' + phoneLog);
   const pc2 = await tab(PC + '/pc');
   check('second game tab waits', (await info(pc2)).status === 'waiting');
   await pc.close();
