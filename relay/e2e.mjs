@@ -82,6 +82,8 @@ const phoneTab = async () => {
 const pair = (p, code) => p.js(`$('pairCode').value = ${JSON.stringify(code)}; $('pairBtn').click()`);
 const newCode = async (pc) => { await pc.js(`document.querySelector('#remote-link-pair').click()`); return until('code', () => pc.js('(() => { const p = SuperModLink.getInfo().pairing; return p && p.code; })()')); };
 const online = (p) => until('phone connected', () => p.js('connected && synced'));
+// What a person can see of the controls: only the app screen may show any.
+const controls = (p) => p.js(`['app', 'dock', 'stick', 'autoBtn', 'tabBar'].filter((id) => $(id).offsetHeight > 0).join()`);
 const unlock = (p) => until('unlock box', () => p.js(`!$('unlockBox').classList.contains('hidden')`));
 const info = (pc) => pc.js('SuperModLink.getInfo()');
 
@@ -102,6 +104,7 @@ try {
 
   const pc = await tab(PC + '/pc'), a = await phoneTab(), b = await phoneTab();
   check('page: pairing shown', await a.js(`!$('pairBox').classList.contains('hidden') && $('app').classList.contains('hidden')`));
+  check('pair screen: no controls visible', await controls(a) === '', await controls(a));
   let code = await newCode(pc);
   check('code has 16 characters', /^([0-9A-Z]{4}-){3}[0-9A-Z]{4}$/.test(code), code);
   check('code is on screen in Mod Settings', await until('shown', () => pc.js(`document.querySelector('#remote-link-code').textContent === '${code}' && document.querySelector('#remote-link-code').offsetHeight > 0`), 3000));
@@ -134,11 +137,13 @@ try {
   check('one phone only: no second pairing', await pc.js(`document.querySelector('#remote-link-pair').offsetHeight === 0 && SuperModLink.startPairing().then(() => false, (e) => e.message === 'max-phones')`));
   check('2-step setup asked', await unlock(a), await a.js(`$('conn').textContent`));
   await a.shot('phone-2step');
+  check('2-step setup screen: no controls visible', await controls(a) === '', await controls(a));
   await a.js(`linkSend({ t: 'cmd', command: { cmd: 'setConfig', nonce: 'early', ts: Date.now(), args: '{"mod":"demo","config":{}}' } })`);
   await sleep(500);
   check('no command and no data before 2-step', await pc.js('applied') === 0 && await a.js('currentState === null'));
   await a.js(`$('unlockBtn').click()`);
   check('connects after 2-step setup', await online(a), await a.js(`$('conn').textContent + ' / ' + $('unlockMsg').textContent`));
+  check('controls appear once let in', /app.*dock/.test(await controls(a)) && await a.js(`$('gate').offsetHeight === 0`), await controls(a));
   check('large state arrives whole', await a.js(`JSON.parse(currentState.configsJson).demo.config.big.length === 200000`));
   await a.js(`sendCommand('setConfig', { mod: 'demo', config: {} })`);
   check('command runs once and is confirmed', await until('confirm', () => a.js(`!pending && /applied/.test($('cmdMsg').textContent)`)) && await pc.js('applied') === 1);
@@ -149,6 +154,8 @@ try {
 
   await pc.js('SuperModLink.setTwoStep(false); SuperModLink.setTwoStep(true)');
   check('2-step switched on drops the phone and asks again', await unlock(a));
+  check('locked again: controls hidden', await controls(a) === '', await controls(a));
+  await a.shot('phone-locked');
   await a.js(`linkSend({ t: 'passkey', clientData: btoa(JSON.stringify({ type: 'webauthn.get', challenge: 'x', origin: '${PAGE}' })), authData: btoa('x'.repeat(37)), sig: btoa('0') })`);
   await sleep(700);
   check('forged passkey answer refused', !(await info(pc)).phones[0].connected);
@@ -189,7 +196,8 @@ try {
   await until('request', async () => (await info(pc2)).pairing?.request);
   await pc2.js(`document.querySelector('#remote-link-yes').click()`);
   await unlock(b); await b.js(`$('unlockBtn').click()`); await online(b);
-  await b.js(`$('logoutBtn').click()`);
+  await b.js(`window.confirm = () => true; $('logoutBtn').click()`);
+  check('after unpairing: pair screen, no controls', await controls(b) === '' && await b.js(`$('pairBox').offsetHeight > 0 && currentState === null`));
   check('Unpair on the phone removes it from the PC', await until('gone', async () => (await info(pc2)).phones.length === 0));
 } catch (e) {
   check('test ran to the end', false, e.stack);

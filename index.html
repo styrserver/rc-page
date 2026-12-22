@@ -190,41 +190,60 @@
   .r3 { color: rgb(32, 160, 255); }
   .r4 { color: rgb(255, 104, 255); }
   .r5 { color: rgb(240, 240, 0); }
+  /* Pairing and unlocking: a screen of its own, the controls stay hidden until the PC let this phone in. */
+  #gate { max-width: 420px; margin: 0 auto; padding-top: 7vh; }
+  #gate header { flex-direction: column; text-align: center; margin: 0 0 12px; gap: 6px; }
+  #gate header img { width: 72px; height: 72px; }
+  #gate h1 { font-size: 24px; }
+  #gate section { padding: 12px; }
+  #gate button.primary { width: 100%; min-height: 48px; margin-top: 12px; }
+  #gate ol { margin: 0 0 10px; padding-left: 24px; }
+  #gate li { margin-bottom: 4px; }
+  #pairCode { font-size: 20px; text-align: center; }
+  #lockBox { text-align: center; }
+  #gate .status { margin-top: 10px; padding: 8px; }
 </style>
 </head>
 <body>
 <main>
-  <div id="stick">
-  <header id="brand"><img src="icon-128.png" alt="" width="48" height="48"><h1>SuperMods Remote</h1></header>
-  <div id="appTop" class="hidden">
+  <div id="stick" class="hidden">
     <section id="pcBox">
       <div class="conn-line">
         <img src="icon-32.png" alt="" width="24" height="24">
         <div id="conn" class="status dim">Connecting...</div>
       </div>
     </section>
-
     <div id="cmdMsg" class="status hidden" role="status" title="Tap to hide"></div>
   </div>
+
+  <div id="gate">
+    <header><img src="icon-128.png" alt="" width="72" height="72"><h1>SuperMods Remote</h1></header>
+
+    <section id="pairBox" class="hidden">
+      <h2>Pair with your PC</h2>
+      <ol>
+        <li>Open the game on your PC.</li>
+        <li>Mod Settings, Remote, Pair your phone.</li>
+        <li>Type the code here, then press Allow on the PC.</li>
+      </ol>
+      <label for="pairCode">Code shown on the PC</label>
+      <input id="pairCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="XXXX-XXXX-XXXX-XXXX">
+      <label for="pairName">Name for this phone</label>
+      <input id="pairName" type="text" autocomplete="off" maxlength="30" value="Phone">
+      <button id="pairBtn" class="primary">Pair</button>
+      <div id="pairMsg" class="status hidden" role="status"></div>
+      <p class="dim" style="margin:10px 0 0">You pair once. It is kept in this browser only, so pair where you will use it (a home screen icon counts as its own browser).</p>
+    </section>
+
+    <section id="lockBox" class="hidden">
+      <h2 id="lockTitle"></h2>
+      <div id="lockStatus" class="status dim" role="status"></div>
+      <div id="unlockBox" class="hidden">
+        <button id="unlockBtn" class="primary">Unlock</button>
+        <div id="unlockMsg" class="status bad hidden" role="status"></div>
+      </div>
+    </section>
   </div>
-
-  <section id="unlockBox" class="hidden">
-    <h2 id="unlockTitle">2-step verification</h2>
-    <p id="unlockText" style="margin:0 0 10px"></p>
-    <div class="row"><button id="unlockBtn" class="primary">Unlock</button></div>
-    <div id="unlockMsg" class="status bad hidden" style="margin-top:10px"></div>
-  </section>
-
-  <section id="pairBox" class="hidden">
-    <h2>Pair with your PC</h2>
-    <p class="dim" style="margin:0 0 6px">On the PC: Mod Settings, Remote, Pair your phone.</p>
-    <label for="pairCode">Code shown on the PC</label>
-    <input id="pairCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="XXXX-XXXX-XXXX-XXXX">
-    <label for="pairName">Name for this phone</label>
-    <input id="pairName" type="text" autocomplete="off" maxlength="30" value="Phone">
-    <div class="row" style="margin-top:10px"><button id="pairBtn" class="primary">Pair</button></div>
-    <div id="pairMsg" class="status hidden" role="status" style="margin-top:10px"></div>
-  </section>
 
   <div id="app" class="hidden">
     <div id="tab-home">
@@ -238,13 +257,6 @@
     </section>
     <section id="liveBox" class="hidden"><h2 id="liveTitle">Live raids</h2><div id="liveList"></div></section>
     <section id="modSummary" class="hidden"><h2>Mods</h2><div id="modSummaryList"></div></section>
-    <section>
-      <details id="logDetails">
-        <summary>Log and pairing</summary>
-        <pre id="logBox" class="status dim" style="margin-top:8px;max-height:260px;overflow:auto;font-size:12px"></pre>
-        <div class="row" style="margin-top:8px"><button id="logCopy">Copy log</button><button id="logoutBtn">Unpair this phone</button></div>
-      </details>
-    </section>
     </div>
     <div id="tab-mods"></div>
     <div id="tab-raid">
@@ -284,6 +296,13 @@
 
     </div>
   </div>
+  <section id="logSection">
+    <details id="logDetails">
+      <summary>Log and pairing</summary>
+      <pre id="logBox" class="status dim" style="margin-top:8px;max-height:260px;overflow:auto;font-size:12px"></pre>
+      <div class="row" style="margin-top:8px"><button id="logCopy">Copy log</button><button id="logoutBtn">Unpair this phone</button></div>
+    </details>
+  </section>
   <footer id="ver" class="dim" style="text-align:center;font-size:12px;margin-top:6px"></footer>
 </main>
 
@@ -304,7 +323,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.0.1';
+const PAGE_VERSION = '2.1.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -340,6 +359,7 @@ function show(el, text, cls) {
   el.textContent = text;
   el.className = 'status ' + (cls || '');
   if (LOGGED.has(el.id)) plog(el.id + ': ' + text);
+  if (el.id === 'conn') show($('lockStatus'), text, cls); // the same line on the lock screen
 }
 // Success messages go away by themselves; errors stay until tapped.
 let cmdHideTimer = null;
@@ -359,7 +379,7 @@ function stopStream() {
   running = false; connected = false;
   if (streamAbort) { streamAbort.abort(); streamAbort = null; }
 }
-function startStream() { stopStream(); synced = false; running = true; linkLoop(streamGen); }
+function startStream() { stopStream(); lock(); synced = false; running = true; linkLoop(streamGen); }
 
 /* ---------- state parsing ---------- */
 function parseJson(text, fallback) {
@@ -801,6 +821,7 @@ function selectTab(id) {
     b.setAttribute('aria-selected', String(b.dataset.tab === id));
   });
   syncApplyBar();
+  syncLogSection();
   if (!changed) return;
   window.scrollTo(0, tabScroll[id] || 0);
   const on = document.querySelector('#tabBar .tab.active');
@@ -1715,12 +1736,14 @@ function onLinkMessage(m, alive) {
     $('unlockBox').classList.add('hidden');
     show($('conn'), 'Connected to your PC', 'ok');
     if (!synced) sendCommand('getState', undefined, { auto: true });
+  } else if (!connected) { // nothing counts before the PC said ready
   } else if (m.t === 'beat') {
     lastPresence = { id: 'link', at: m.now };
   } else if (m.t === 'state') {
     lastPresence = { id: 'link', at: nowMs() };
     currentState = m.state;
     renderState(m.state);
+    showScreen('app');
     if (m.state.result && pending && m.state.result.nonce === pending.nonce) resolvePending(m.state.result);
   }
 }
@@ -1728,14 +1751,11 @@ function onLinkMessage(m, alive) {
 // 2-step verification: the PC checks a passkey (fingerprint, face or phone passcode). Browsers want a tap first.
 function askPasskey(m) {
   const enroll = m.need === 'enroll';
-  $('unlockTitle').textContent = enroll ? 'Set up 2-step verification' : '2-step verification';
-  $('unlockText').textContent = enroll
-    ? 'Your PC asks for a fingerprint, face or passcode when this phone connects.'
-    : 'Confirm it is you to control the PC.';
-  $('unlockBtn').textContent = enroll ? 'Set up' : 'Unlock';
+  $('lockTitle').textContent = enroll ? 'Set up 2-step verification' : 'Locked';
+  $('unlockBtn').textContent = enroll ? 'Set up fingerprint, face or passcode' : 'Unlock';
   $('unlockMsg').className = 'status hidden';
   $('unlockBox').classList.remove('hidden');
-  show($('conn'), enroll ? 'Set up 2-step verification below' : 'Unlock below', 'warn');
+  show($('conn'), enroll ? 'PC found. One last step: your PC will ask for this each time you connect.' : 'PC found. Confirm it is you.', 'warn');
   $('unlockBtn').disabled = false;
   $('unlockBtn').onclick = async () => {
     $('unlockBtn').disabled = true;
@@ -1782,6 +1802,7 @@ async function linkLoop(gen) {
     if (connected) backoff = 1000;
     connected = false;
     synced = false;
+    lock();
     show($('conn'), reason, 'bad');
     await new Promise((r) => setTimeout(r, backoff));
     backoff = Math.min(backoff * 2, 30000);
@@ -1800,23 +1821,46 @@ $('pairBtn').addEventListener('click', async () => {
     show($('pairMsg'), 'Pairing failed: ' + e.message, 'bad');
   } finally { btn.disabled = false; }
 });
+// Dashes and capitals by themselves while typing at the end.
+$('pairCode').addEventListener('input', (e) => {
+  const box = e.target;
+  if (box.selectionStart !== box.value.length || /delete/i.test(e.inputType || '')) return;
+  box.value = box.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 16).replace(/(.{4})(?=.)/g, '$1-');
+});
 $('pairCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('pairBtn').click(); });
 
 /* ---------- session ---------- */
-function showApp(on) {
-  $('pairBox').classList.toggle('hidden', on);
-  if (!on) $('unlockBox').classList.add('hidden');
-  $('app').classList.toggle('hidden', !on);
-  $('appTop').classList.toggle('hidden', !on);
-  $('dock').classList.toggle('hidden', !on);
-  $('brand').classList.toggle('hidden', on); // signed in, the PC line is the header
+// 'pair': no PC yet. 'lock': paired, but the PC has not let this phone in (connecting, 2-step, PC off). 'app': the controls.
+let screen = '';
+function showScreen(name) {
+  if (name === screen) return;
+  if (screen === 'app') tabScroll[activeTab] = window.scrollY;
+  screen = name;
+  const app = name === 'app';
+  $('gate').classList.toggle('hidden', app);
+  $('pairBox').classList.toggle('hidden', name !== 'pair');
+  $('lockBox').classList.toggle('hidden', name !== 'lock');
+  $('stick').classList.toggle('hidden', !app);
+  $('app').classList.toggle('hidden', !app);
+  $('dock').classList.toggle('hidden', !app);
+  $('logoutBtn').classList.toggle('hidden', name === 'pair');
+  syncLogSection();
+  window.scrollTo(0, app ? tabScroll[activeTab] || 0 : 0);
+}
+function syncLogSection() { $('logSection').classList.toggle('hidden', screen === 'app' && activeTab !== 'home'); }
+// Unsaved edits stay in the hidden controls and are back after unlocking.
+function lock() {
+  if (pending) resolvePending({ ok: false, msg: 'connection lost' });
+  $('lockTitle').textContent = 'Your PC';
+  $('unlockBox').classList.add('hidden');
+  showScreen('lock');
 }
 // A hidden tab keeps no stream open (battery, data); coming back reconnects and reads the node once.
 let pausedByHidden = false;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (running) { plog('link: paused, page hidden'); pausedByHidden = true; stopStream(); }
-  } else if (pausedByHidden || (!connected && !$('app').classList.contains('hidden'))) {
+  } else if (pausedByHidden || (!connected && screen === 'lock')) {
     // Back in view: reconnect if we paused, or if the stream died while the tab was hidden.
     pausedByHidden = false;
     if (linkOf()) startStream();
@@ -1835,17 +1879,20 @@ function unpair(msg) {
   if (connected) { const ctrl = streamAbort; streamAbort = null; setTimeout(() => ctrl && ctrl.abort(), 300); }
   stopStream();
   lastPresence = null;
-  showApp(false);
+  setDirty(false);
+  renderState(null);
+  showScreen('pair');
   if (msg) show($('pairMsg'), msg, 'bad');
 }
 function enterApp() {
-  showApp(true);
   setDirty(false);
   renderState(null);
   startStream();
 }
 
-$('logoutBtn').addEventListener('click', () => unpair());
+$('logoutBtn').addEventListener('click', () => {
+  if (window.confirm('Unpair this phone? You need a new code from the PC to use it again.')) unpair();
+});
 $('autoBtn').addEventListener('click', () => {
   const next = $('autoBtn').dataset.next;
   if (next) sendCommand('setAutomation', { enabled: next === 'true' });
@@ -1877,7 +1924,7 @@ $('search').addEventListener('input', applyFilter);
 
 // Keep "reported Ns ago" and the live countdowns fresh without touching the form.
 setInterval(() => {
-  if ($('app').classList.contains('hidden')) return;
+  if (screen !== 'app') return;
   if (!currentState) return;
   renderStateBox(currentState);
   renderLive(currentState);
@@ -1903,7 +1950,7 @@ const pairHash = /^#pair=([0-9A-Za-z-]{16,24})$/.exec(location.hash);
 if (pairHash) { $('pairCode').value = pairHash[1]; history.replaceState(null, '', location.pathname + location.search); }
 // Left by the old sign-in, which this page no longer has.
 ['rcPageRefreshToken', 'rcPageDevice', 'rcPageDevices'].forEach((k) => localStorage.removeItem(k));
-if (linkOf()) enterApp(); else showApp(false);
+if (linkOf()) enterApp(); else showScreen('pair');
 </script>
 </body>
 </html>
