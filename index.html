@@ -381,7 +381,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.3.0';
+const PAGE_VERSION = '2.3.1';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -2661,7 +2661,9 @@ $('setAwake').addEventListener('change', () => { prefs.awake = $('setAwake').che
 document.addEventListener('visibilitychange', keepAwake); // the browser drops the lock when the page is hidden
 keepAwake();
 applyLanguage();
-if (linkOf()) enterApp(); else showScreen('pair');
+// Inside another site's frame a tap could be tricked: show nothing there.
+if (window.top !== window) document.body.textContent = 'SuperMods Remote';
+else if (linkOf()) enterApp(); else showScreen('pair');
 </script>
 </body>
 </html>
