@@ -191,6 +191,39 @@
   .r3 { color: rgb(32, 160, 255); }
   .r4 { color: rgb(255, 104, 255); }
   .r5 { color: rgb(240, 240, 0); }
+  /* Mod tabs, laid out like the mods' own windows: label and control on one line, tabs, Keep / Sell columns */
+  input[type=number] { font: inherit; padding: 4px 6px; background: var(--field); color: var(--bright); border: 0; border-radius: 0; box-shadow: inset 0 0 0 1px #0c0c0c; }
+  .f-line { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .f-line > label { flex: 1 1 40%; margin: 0; }
+  .f-line > select, .f-line > input { flex: 1 1 60%; width: auto; min-width: 0; }
+  .f-line > input[type=number] { flex: 0 0 64px; text-align: center; }
+  .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 0 8px; }
+  .checks .check { margin: 1px 0; }
+  .seg { display: flex; gap: 2px; margin: 4px 0; }
+  .seg button { flex: 1 1 0; padding: 5px 4px; }
+  .switch { width: 100%; margin: 4px 0; }
+  .sub-tabs { display: flex; gap: 2px; margin: 8px 0 4px; }
+  .sub-tabs button { flex: 1 1 0; padding: 5px 2px; }
+  .sub-tabs button.is-on { color: var(--green); }
+  .sub-tabs button.is-off { color: var(--red); }
+  .list-bar { display: flex; gap: 4px; margin: 3px 0; }
+  .list-bar input { flex: 1 1 0; min-width: 0; margin: 0; }
+  .list-bar button { flex: none; padding: 3px 8px; }
+  .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  .cols2 .region { grid-column: 1 / -1; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .split-head { padding: 3px; text-align: center; color: var(--bright); background: #151515; box-shadow: inset 0 0 0 1px #0c0c0c; }
+  .split-list { height: 52vh; overflow-y: auto; background: #181818; box-shadow: inset 0 0 0 1px #0c0c0c; }
+  .split-row { display: flex; border-bottom: 1px solid #262626; }
+  .split-row button { border: 0; background: none; min-height: 34px; padding: 3px 5px; }
+  .split-name { flex: 1 1 0; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+  .split-row .mod-gear { flex: none; }
+  .mod-gear.set, .split-row .mod-gear.set { color: var(--accent); }
+  .split-edit { margin: 4px 0; padding: 6px; background: #181818; box-shadow: inset 0 0 0 1px var(--accent); }
+  .split-edit .row { justify-content: space-between; color: var(--accent); }
+  .tiles { max-height: 46vh; overflow-y: auto; padding: 6px 4px; background: #181818; box-shadow: inset 0 0 0 1px #0c0c0c; }
+  .tiles .slots { gap: 4px; padding: 0; }
+  .tiles .slot-rate.left { top: 1px; color: var(--accent); }
   /* Pairing and unlocking: a screen of its own, the controls stay hidden until the PC let this phone in. */
   #gate { max-width: 420px; margin: 0 auto; padding-top: 7vh; }
   #gate header { flex-direction: column; text-align: center; margin: 0 0 12px; gap: 6px; }
@@ -324,7 +357,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.1.1';
+const PAGE_VERSION = '2.2.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -927,6 +960,7 @@ function detailControl(f, item, entryVal, defVal) {
       return f.num ? Number(v) : v;
     };
   }
+  wrap.className = 'f-line';
   wrap.append(mk('label', { htmlFor: id, textContent: f.label || f.k }), input);
   return { el: wrap, get, raw: () => input.value, rawDefault, reset: () => { input.value = rawDefault; if (input.value !== rawDefault && f.type !== 'number') input.value = ''; } };
 }
@@ -972,22 +1006,30 @@ function parseObj(text) {
 
 function filterBox(rows) {
   const filter = mk('input', { type: 'search', placeholder: 'Filter', autocomplete: 'off', className: 'mod-filter' });
+  filter.setAttribute('aria-label', 'Filter');
   filter.addEventListener('input', () => {
     const q = filter.value.trim().toLowerCase();
-    rows.querySelectorAll('.mod-item').forEach((r) => r.classList.toggle('hidden', !!q && !r.dataset.name.includes(q)));
+    let head = null; // a region with no match hides too
+    [...rows.children].forEach((r) => {
+      if (r.classList.contains('region')) { head = r; head.classList.toggle('hidden', !!q); return; }
+      const hit = !q || r.dataset.name.includes(q);
+      r.classList.toggle('hidden', !hit);
+      if (hit && head) head.classList.remove('hidden');
+    });
   });
   return filter;
 }
-function allNoneBar(rows, wrap) {
-  const all = mk('button', { type: 'button', textContent: 'Select all' });
-  const none = mk('button', { type: 'button', textContent: 'Select none' });
+// Filter, All and None on one line above the list; the two buttons only touch the rows on screen.
+function listBar(rows, wrap) {
+  const all = mk('button', { type: 'button', textContent: 'All' });
+  const none = mk('button', { type: 'button', textContent: 'None' });
   const setVisible = (on) => {
     rows.querySelectorAll('.mod-item:not(.hidden) .mod-check:not(:disabled)').forEach((b) => { b.checked = on; b.closest('.mod-row').classList.toggle('off', !on); });
     wrap.dispatchEvent(new Event('change', { bubbles: true }));
   };
   all.addEventListener('click', () => setVisible(true));
   none.addEventListener('click', () => setVisible(false));
-  return mk('div', { className: 'row', style: 'margin-top:8px' }, all, none);
+  return mk('div', { className: 'list-bar' }, filterBox(rows), all, none);
 }
 function groupHead(item, state) {
   if (item.group && item.group !== state.last) { state.last = item.group; return mk('div', { className: 'region', textContent: item.group }); }
@@ -1042,7 +1084,8 @@ function fieldBoolMap(field, value, config) {
   const maxOn = Number.isFinite(field.maxOn) ? field.maxOn : 0;
   const total = states.size;
   const fold = mk('details', { className: 'list-fold' });
-  fold.open = total <= 30;
+  fold.open = total <= 30 || !!field.tab || !!field.open;
+  rows.classList.toggle('cols2', !pair && !detail);
   const sum = mk('summary');
   const limitNote = mk('div', { className: 'field-note warn hidden' });
   const checkedBoxes = () => [...states.values()].map((st) => st.cb).filter((b) => b.checked);
@@ -1058,7 +1101,7 @@ function fieldBoolMap(field, value, config) {
     updateSum();
   });
   updateSum();
-  fold.append(sum, filterBox(rows), rows, limitNote, allNoneBar(rows, wrap));
+  fold.append(sum, listBar(rows, wrap), limitNote, rows);
   wrap.append(fold);
   wrap.collect = (out) => {
     const bools = {}, floors = {}, ov = detail ? { ...detailMap } : null;
@@ -1092,7 +1135,7 @@ function nameChecklist(catalog, current, as) {
     row.classList.toggle('off', !cb.checked);
     row.append(cb, label); box.append(row); rows.append(box);
   });
-  wrap.append(filterBox(rows), rows, allNoneBar(rows, wrap));
+  wrap.append(listBar(rows, wrap), rows);
   wrap.get = () => {
     const picked = [...rows.querySelectorAll('.mod-check')].filter((b) => b.checked).map((b) => b.dataset.id);
     return as === 'trueMap' ? Object.fromEntries(picked.map((n) => [n, true])) : picked;
@@ -1151,7 +1194,7 @@ function fieldEntryMap(field, config) {
     box.append(row, real.el); rows.append(box);
     states.set(name, { cb, real });
   });
-  wrap.append(filterBox(rows), rows, allNoneBar(rows, wrap));
+  wrap.append(listBar(rows, wrap), rows);
   wrap.collect = (out) => {
     const o = {};
     states.forEach((st, name) => { if (st.cb.checked) o[name] = st.real.values(); });
@@ -1283,6 +1326,219 @@ function fieldSlots(modId, field) {
   return wrap;
 }
 
+// Keep / Sell columns (Autoseller): tap a name to move it, the gear opens what the PC has on right-click.
+// field: { key, catalog, keep, move, moveLabel, detail }. Lists live in config[key] (JSON, { listId: [names] }).
+// detail: range { key, min, max } | list { list } (name in a list) | flag { key } (name: true) | stats { key, stats }.
+// Two columns of one mod can edit the same key, so both work on one draft per mod.
+const drafts = {};
+function draftOf(modId, key, config) {
+  const own = drafts[modId] || (drafts[modId] = {});
+  return own[key] || (own[key] = parseObj(config && config[key]));
+}
+function fieldSplit(modId, field, config) {
+  const wrap = mk('div');
+  const lists = draftOf(modId, field.key, config);
+  const listOf = (id) => (Array.isArray(lists[id]) ? lists[id] : (lists[id] = []));
+  const names = (Array.isArray(field.catalog) ? field.catalog : []).map(String);
+  const detail = (Array.isArray(field.detail) ? field.detail : []).filter((d) => d && typeof d === 'object');
+  const own = (map, name) => (Object.prototype.hasOwnProperty.call(map, name) ? map[name] : undefined);
+  const mapOf = (d) => draftOf(modId, d.key, config);
+  const setIn = (id, name, on) => {
+    const list = listOf(id), at = list.indexOf(name);
+    if (on && at < 0) { list.push(name); list.sort(); } else if (!on && at >= 0) list.splice(at, 1);
+  };
+  const isSet = (name) => detail.some((d) => (d.type === 'list' ? listOf(d.list).includes(name) : own(mapOf(d), name) !== undefined));
+  const changed = () => wrap.dispatchEvent(new Event('change', { bubbles: true }));
+  const column = () => ({ head: mk('div', { className: 'split-head' }), list: mk('div', { className: 'split-list' }) });
+  const keepCol = column(), moveCol = column();
+  const edit = mk('div', { className: 'split-edit hidden' });
+  const filter = mk('input', { type: 'search', placeholder: 'Filter', autocomplete: 'off', className: 'mod-filter' });
+  filter.setAttribute('aria-label', 'Filter');
+  const rows = new Map();
+  const moveTo = (name, toMove) => { setIn(field.keep, name, !toMove); setIn(field.move, name, toMove); };
+
+  function draw() {
+    const q = filter.value.trim().toLowerCase();
+    const kept = new Set(listOf(field.keep)), moved = new Set(listOf(field.move));
+    const sides = [[], []];
+    const total = [0, 0];
+    names.forEach((name) => {
+      const side = moved.has(name) && !kept.has(name) ? 1 : 0; // as on the PC: in neither list means kept
+      total[side]++;
+      const row = rows.get(name);
+      const gear = row.querySelector('.mod-gear');
+      if (gear) gear.classList.toggle('set', isSet(name));
+      if (!q || name.toLowerCase().includes(q)) sides[side].push(row);
+    });
+    [[keepCol, 'Keep'], [moveCol, field.moveLabel || 'Sell']].forEach(([col, label], i) => {
+      const top = col.list.scrollTop;
+      col.list.replaceChildren(...sides[i]);
+      col.list.scrollTop = top;
+      col.head.textContent = label + ' (' + total[i] + ')';
+    });
+  }
+
+  function openEdit(name) {
+    const close = mk('button', { type: 'button', textContent: 'Close' });
+    close.addEventListener('click', () => edit.classList.add('hidden'));
+    edit.replaceChildren(mk('div', { className: 'row' }, mk('span', { textContent: name }), close));
+    const update = () => { draw(); changed(); };
+    const check = (label, on, set) => {
+      const id = 's-' + Math.random().toString(36).slice(2);
+      const box = mk('input', { type: 'checkbox', id, checked: on });
+      box.addEventListener('change', () => { set(box.checked); update(); });
+      return mk('div', { className: 'check' }, box, mk('label', { htmlFor: id, textContent: label }));
+    };
+    detail.forEach((d) => {
+      if (d.type === 'range') {
+        const cur = own(mapOf(d), name) || { min: d.min, max: d.max };
+        const box = (value, label) => { const i = mk('input', { type: 'number', inputMode: 'numeric', min: '0', max: '100', value: String(value) }); i.setAttribute('aria-label', label); return i; };
+        const lo = box(cur.min, d.label + ', from'), hi = box(cur.max, d.label + ', to');
+        const save = () => {
+          const num = (i, fallback) => { const n = parseInt(i.value, 10); return Number.isInteger(n) ? Math.min(100, Math.max(0, n)) : fallback; };
+          const a = num(lo, d.min), b = num(hi, d.max);
+          lo.value = String(Math.min(a, b)); hi.value = String(Math.max(a, b));
+          mapOf(d)[name] = { min: Math.min(a, b), max: Math.max(a, b) };
+          update();
+        };
+        lo.addEventListener('change', save); hi.addEventListener('change', save);
+        edit.append(mk('div', { className: 'f-line' }, mk('label', { textContent: d.label + ' (%)' }), lo, mk('span', { textContent: 'and' }), hi));
+      } else if (d.type === 'list') {
+        edit.append(check(d.label, listOf(d.list).includes(name), (on) => setIn(d.list, name, on)));
+      } else if (d.type === 'flag') {
+        edit.append(check(d.label, own(mapOf(d), name) === true, (on) => { if (on) mapOf(d)[name] = true; else delete mapOf(d)[name]; }));
+      } else if (d.type === 'stats') {
+        // Stored as "keep this stat"; no entry = every stat is disenchanted.
+        const grid = mk('div', { className: 'row' });
+        d.stats.forEach(([stat, label]) => grid.append(check(d.label + ' ' + label, (own(mapOf(d), name) || {})[stat] !== true, (on) => {
+          const next = Object.fromEntries(d.stats.map(([s]) => [s, (own(mapOf(d), name) || {})[s] === true]));
+          next[stat] = !on;
+          const kept = d.stats.filter(([s]) => next[s]).length;
+          if (kept === 0 || kept === d.stats.length) delete mapOf(d)[name]; else mapOf(d)[name] = next;
+          if (kept === d.stats.length) { moveTo(name, false); edit.classList.add('hidden'); } // every stat kept = the Keep column
+        })));
+        edit.append(grid);
+      }
+    });
+    const reset = mk('button', { type: 'button', className: 'danger', textContent: 'Reset' });
+    reset.addEventListener('click', () => {
+      detail.forEach((d) => { if (d.type === 'list') setIn(d.list, name, false); else delete mapOf(d)[name]; });
+      update();
+      openEdit(name);
+    });
+    edit.append(reset);
+    edit.classList.remove('hidden');
+    edit.scrollIntoView({ block: 'nearest' });
+  }
+
+  names.forEach((name) => {
+    const button = mk('button', { type: 'button', className: 'split-name', textContent: name });
+    button.addEventListener('click', () => { moveTo(name, !(listOf(field.move).includes(name) && !listOf(field.keep).includes(name))); draw(); changed(); });
+    const row = mk('div', { className: 'split-row' }, button);
+    if (detail.length) {
+      const gear = mk('button', { type: 'button', className: 'mod-gear', textContent: '\u2699' });
+      gear.setAttribute('aria-label', 'Settings for ' + name);
+      gear.addEventListener('click', () => openEdit(name));
+      row.append(gear);
+    }
+    rows.set(name, row);
+  });
+  filter.addEventListener('input', draw);
+  wrap.append(mk('div', { className: 'field-note', textContent: 'Tap a name to move it.' }), mk('div', { className: 'list-bar' }, filter), edit,
+    mk('div', { className: 'split' }, keepCol.head, moveCol.head, keepCol.list, moveCol.list));
+  wrap.redraw = draw; // the other column pair of this mod may have changed the shared draft
+  draw();
+  wrap.collect = (out) => { [field.key, ...detail.map((d) => d.key).filter(Boolean)].forEach((key) => { out[key] = JSON.stringify(draftOf(modId, key, config)); }); };
+  return wrap;
+}
+
+// Daycare queue: portraits as in the game. Tap one below to add it at the end, tap one in the queue to take it out.
+// field: { key, max, items: [{ id, name, level, rarity, src, star?, shiny? }] }, config[key] = [ids in fill order]
+function fieldQueue(field, value) {
+  const wrap = mk('div');
+  const items = new Map((Array.isArray(field.items) ? field.items : []).filter((i) => i && typeof i.id === 'string').map((i) => [i.id, i]));
+  let queue = (Array.isArray(value) ? value : []).filter((id) => items.has(id));
+  const queueHead = mk('div', { className: 'region' }), restHead = mk('div', { className: 'region' });
+  const queueGrid = mk('div', { className: 'slots' }), restGrid = mk('div', { className: 'slots' });
+  const note = mk('div', { className: 'field-note', textContent: 'Tap a creature to add it to the queue or take it out.' });
+  note.setAttribute('role', 'status');
+  const filter = mk('input', { type: 'search', placeholder: 'Filter by name', autocomplete: 'off', className: 'mod-filter' });
+  filter.setAttribute('aria-label', 'Filter by name');
+  const tiles = new Map();
+  items.forEach((item, id) => {
+    const art = mk('span', { className: 'slot-art' }, mk('span', { className: 'slot-win' }, slotArt({ src: item.src })));
+    if (item.star) art.append(mk('img', { className: 'slot-mark', alt: '', src: gamePath(item.star), style: 'right:1px;top:1px' }));
+    if (item.shiny) art.append(mk('img', { className: 'slot-mark', alt: '', src: gamePath('/assets/icons/shiny-star.png'), style: 'right:1px;bottom:1px;width:12px' }));
+    const place = mk('span', { className: 'slot-rate left' });
+    const tile = mk('button', { type: 'button', className: 'slot', title: String(item.name) }, art, mk('span', { className: 'slot-count', textContent: String(item.level) }), place);
+    tile.dataset.rarity = String(rarityOf(item.rarity));
+    tile.addEventListener('click', () => {
+      const queued = queue.includes(id);
+      if (!queued && Number.isFinite(field.max) && queue.length >= field.max) { note.textContent = 'The queue is full (' + field.max + ').'; return; }
+      queue = queued ? queue.filter((q) => q !== id) : [...queue, id];
+      note.textContent = (queued ? 'Taken out: ' : 'Added: ') + item.name;
+      draw();
+      wrap.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    tiles.set(id, { tile, place });
+  });
+  function draw() {
+    const q = filter.value.trim().toLowerCase();
+    const queued = new Set(queue);
+    const rest = [...items.values()].filter((i) => !queued.has(i.id));
+    queue.forEach((id, i) => { tiles.get(id).place.textContent = String(i + 1); tiles.get(id).tile.setAttribute('aria-label', items.get(id).name + ', number ' + (i + 1) + ' in the queue, take out'); });
+    rest.forEach((i) => { tiles.get(i.id).place.textContent = ''; tiles.get(i.id).tile.setAttribute('aria-label', i.name + ', add to the queue'); });
+    queueHead.textContent = 'Queue (' + queue.length + ')';
+    restHead.textContent = 'Creatures (' + rest.length + ')';
+    const top = restGrid.parentElement ? restGrid.parentElement.scrollTop : 0;
+    queueGrid.replaceChildren(...(queue.length ? queue.map((id) => tiles.get(id).tile) : [mk('span', { className: 'dim', textContent: 'The queue is empty.' })]));
+    restGrid.replaceChildren(...rest.filter((i) => !q || String(i.name).toLowerCase().includes(q)).map((i) => tiles.get(i.id).tile));
+    if (restGrid.parentElement) restGrid.parentElement.scrollTop = top;
+  }
+  filter.addEventListener('input', draw);
+  wrap.append(note, queueHead, mk('div', { className: 'tiles' }, queueGrid), restHead, mk('div', { className: 'list-bar' }, filter), mk('div', { className: 'tiles' }, restGrid));
+  draw();
+  wrap.collect = (out) => { out[field.key] = [...queue]; };
+  return wrap;
+}
+
+// A select with a few choices as a row of buttons, or a checkbox as one big button: the mods' own on/off buttons.
+const isOffValue = (v) => /^(off|disabled|)$/i.test(String(v));
+function buttonSelect(sel, label) {
+  const bar = mk('div', { className: 'seg', role: 'group' });
+  bar.setAttribute('aria-label', label);
+  const draw = () => [...bar.children].forEach((b) => {
+    const on = b.dataset.value === sel.value;
+    b.className = !on ? '' : isOffValue(sel.value) ? 'danger' : 'primary';
+    b.setAttribute('aria-pressed', String(on));
+  });
+  [...sel.options].forEach((o) => {
+    const b = mk('button', { type: 'button', textContent: o.textContent });
+    b.dataset.value = o.value;
+    b.addEventListener('click', () => {
+      if (sel.value === o.value) return;
+      sel.value = o.value; draw();
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    bar.append(b);
+  });
+  sel.classList.add('hidden');
+  draw();
+  return bar;
+}
+function buttonSwitch(input, label) {
+  const b = mk('button', { type: 'button' });
+  const draw = () => {
+    b.className = 'switch ' + (input.checked ? 'primary' : 'danger');
+    b.textContent = label + ': ' + (input.checked ? 'On' : 'Off');
+    b.setAttribute('aria-pressed', String(input.checked));
+  };
+  b.addEventListener('click', () => { input.checked = !input.checked; draw(); input.dispatchEvent(new Event('change', { bubbles: true })); });
+  input.classList.add('hidden');
+  draw();
+  return b;
+}
+
 function buildField(modId, field, config) {
   const key = field.key;
   const box = mk('div');
@@ -1292,8 +1548,11 @@ function buildField(modId, field, config) {
   const value = config ? config[key] : undefined;
   if (field.type === 'bool') {
     const input = mk('input', { type: 'checkbox', id, checked: !!value });
-    box.className = 'check';
-    box.append(input, mk('label', { htmlFor: id, textContent: field.label || key }));
+    if (field.as === 'switch') box.append(input, buttonSwitch(input, field.label || key));
+    else {
+      box.className = 'check';
+      box.append(input, mk('label', { htmlFor: id, textContent: field.label || key }));
+    }
   } else if (field.type === 'select') {
     const options = Array.isArray(field.options) ? field.options.map(String) : [];
     const current = value === undefined || value === null ? '' : String(value);
@@ -1301,10 +1560,18 @@ function buildField(modId, field, config) {
     const sel = mk('select', { id });
     options.forEach((o, i) => {
       const label = field.optionLabels && field.optionLabels[i] !== undefined && i < field.options.length ? field.optionLabels[i] : o;
-      sel.append(mk('option', { value: o, textContent: label === '' ? '(none)' : label }));
+      const option = mk('option', { value: o, textContent: label === '' ? '(none)' : label });
+      const group = field.optionGroups && i < field.options.length ? String(field.optionGroups[i] || '') : '';
+      if (!group) { sel.append(option); return; }
+      if (!sel.lastElementChild || sel.lastElementChild.label !== group || sel.lastElementChild.tagName !== 'OPTGROUP') sel.append(mk('optgroup', { label: group }));
+      sel.lastElementChild.append(option);
     });
     sel.value = current;
-    box.append(mk('label', { htmlFor: id, textContent: field.label || key }), sel);
+    if (field.as === 'buttons') box.append(sel, buttonSelect(sel, field.label || key));
+    else {
+      box.className = 'f-line';
+      box.append(mk('label', { htmlFor: id, textContent: field.label || key }), sel);
+    }
   } else if (field.type === 'number' || field.type === 'text') {
     const input = mk('input', { type: field.type === 'number' ? 'number' : 'text', id, value: value === undefined || value === null ? '' : String(value) });
     if (field.type === 'number') {
@@ -1312,9 +1579,14 @@ function buildField(modId, field, config) {
       if (Number.isFinite(field.max)) input.max = String(field.max);
       input.inputMode = 'numeric';
     }
+    if (field.row) { input.setAttribute('aria-label', field.label || key); box.append(input); return box; } // fillPanel puts it on the shared line
+    box.className = 'f-line';
     box.append(mk('label', { htmlFor: id, textContent: field.label || key }), input);
   } else if (field.type === 'boolmap') {
     const part = fieldBoolMap(field, value, config);
+    box.append(part); box.ctl = part;
+  } else if (field.type === 'split' || field.type === 'queue') {
+    const part = field.type === 'split' ? fieldSplit(modId, field, config) : fieldQueue(field, value);
     box.append(part); box.ctl = part;
   } else if (field.type === 'namelists' || field.type === 'namelist' || field.type === 'entrymap') {
     const part = field.type === 'namelists' ? fieldNameLists(field, config) : field.type === 'namelist' ? fieldNameList(field, config) : fieldEntryMap(field, config);
@@ -1343,6 +1615,39 @@ function isReportFilter(mod) {
   return fields.length > 0 && fields.every((f) => f.type === 'select' && !f.confirm) && mod.schema.some((f) => f && f.type === 'stat');
 }
 
+// Tabs inside a mod, as in its own window: a field with `tab` goes there, the rest stays above. A tab whose first
+// field is an on/off button shows its state in green or red. Returns field -> the element to put it in.
+const subTab = {}; // modId -> open tab
+function subTabs(modId, body, mod) {
+  const names = [...new Set((mod.schema || []).filter((f) => f && typeof f.tab === 'string').map((f) => f.tab))];
+  if (names.length < 2) return () => body;
+  const top = mk('div'), bar = mk('div', { className: 'sub-tabs', role: 'tablist' });
+  const parts = new Map(names.map((name) => [name, mk('div', { role: 'tabpanel' })]));
+  if (!names.includes(subTab[modId])) subTab[modId] = names[0];
+  const paint = () => [...bar.children].forEach((b, i) => {
+    const open = names[i] === subTab[modId];
+    const first = (mod.schema || []).find((f) => f && f.tab === names[i] && typeof f.key === 'string');
+    const box = first && first.as ? parts.get(names[i]).querySelector('[data-key="' + CSS.escape(first.key) + '"]') : null;
+    const control = box && box.querySelector('input, select');
+    const on = control && (control.type === 'checkbox' ? control.checked : !isOffValue(control.value));
+    b.className = [open ? 'chosen' : '', control ? (on ? 'is-on' : 'is-off') : ''].join(' ').trim();
+    b.setAttribute('aria-selected', String(open));
+    parts.get(names[i]).classList.toggle('hidden', !open);
+  });
+  names.forEach((name) => {
+    const b = mk('button', { type: 'button', textContent: name, role: 'tab' });
+    b.addEventListener('click', () => {
+      subTab[modId] = name;
+      paint();
+      parts.get(name).querySelectorAll('[data-type=split]').forEach((box) => box.ctl.redraw());
+    });
+    bar.append(b);
+  });
+  body.append(top, bar, ...parts.values());
+  body.paintTabs = paint;
+  return (field) => (field.tab && parts.get(field.tab)) || top;
+}
+
 function fillPanel(modId) {
   const panel = modPanel(modId);
   const mod = modConfigs && modConfigs[modId];
@@ -1350,12 +1655,17 @@ function fillPanel(modId) {
   const body = panel.querySelector('.mod-body');
   const openFolds = [...body.querySelectorAll('details')].map((d) => d.open);
   body.textContent = '';
+  body.paintTabs = null;
+  delete drafts[modId];
   panel.querySelector('[data-role="msg"]').className = 'status hidden';
   const readOnly = isReadOnlyMod(mod);
   // A mod that sends 'stat' rows (Hunt Analyzer: selects plus a long report) keeps every title, even with none under it.
   const statsPage = readOnly || (mod.schema || []).some((f) => f && f.type === 'stat');
+  const place = subTabs(modId, body, mod);
   (mod.schema || []).forEach((field) => {
     if (!field || typeof field !== 'object') return;
+    const body = place(field); // the part of the panel this field belongs to
+    if (field.type === 'note') { body.append(mk('div', { className: 'field-note', textContent: String(field.label || '') })); return; }
     if (field.type === 'stat') {
       const stat = statParts(field);
       if (stat) body.append(statRow(...stat));
@@ -1376,11 +1686,19 @@ function fillPanel(modId) {
     }
     if (typeof field.key !== 'string' || field.type === 'json') return;
     const node = buildField(modId, field, mod.config);
-    if (node) body.append(node);
+    if (!node) return;
+    const last = body.lastElementChild;
+    if (node.classList.contains('check')) { // checkboxes in a row share a grid
+      if (last && last.classList.contains('checks')) last.append(node); else body.append(mk('div', { className: 'checks' }, node));
+    } else if (field.row && field.type === 'number') { // "Genes between [80] and [100]"
+      if (last && last.dataset.row === field.row) last.append(mk('span', { textContent: 'and' }), node);
+      else { const line = mk('div', { className: 'f-line' }, mk('label', { textContent: field.row }), node); line.dataset.row = field.row; body.append(line); }
+    } else body.append(node);
   });
   // A heading with nothing under it (its fields were hidden, e.g. raw JSON of an older PC build) is dropped.
-  if (!statsPage) [...body.children].forEach((el) => {
-    if (!el.classList.contains('region')) return;
+  body.paintTabs && body.paintTabs();
+  if (!statsPage) body.querySelectorAll('.region').forEach((el) => {
+    if (el.closest('[data-key]')) return; // a region inside a list
     const note = el.nextElementSibling && el.nextElementSibling.classList.contains('field-note') && !el.nextElementSibling.dataset.key ? el.nextElementSibling : null;
     const next = (note || el).nextElementSibling;
     if (!next || next.classList.contains('region')) { el.remove(); if (note) note.remove(); }
@@ -1404,6 +1722,8 @@ function createPanel(modId) {
   const edited = (e) => {
     if (e.target.type === 'search') return; // typing in a list filter changes nothing
     setModDirty(modId, true);
+    const body = panel.querySelector('.mod-body');
+    if (body.paintTabs) body.paintTabs();
     if (e.type === 'change' && isReportFilter(modConfigs[modId])) applyMod(modId);
   };
   panel.addEventListener('input', edited);
@@ -1423,7 +1743,9 @@ function collectPanel(modId) {
     else if (field.type === 'select' || field.type === 'text') out[field.key] = box.querySelector(field.type === 'select' ? 'select' : 'input').value;
     else if (field.type === 'number') out[field.key] = Number(box.querySelector('input').value);
     else if (field.type === 'json') out[field.key] = box.querySelector('textarea').value;
-    else if (box.ctl && box.ctl.collect) box.ctl.collect(out);
+    else if (field.type === 'split') { // several column pairs share one key, each with its own detail settings
+      panel.querySelectorAll('[data-key="' + CSS.escape(field.key) + '"]').forEach((b) => b.ctl.collect(out));
+    } else if (box.ctl && box.ctl.collect) box.ctl.collect(out);
     else if (field.type === 'boolmap') {
       out[field.key] = {};
       box.querySelectorAll('input[type=checkbox]').forEach((b) => { out[field.key][b.dataset.id] = b.checked; });
@@ -1462,11 +1784,12 @@ function riskyChanges(mod, config) {
     let risky = false;
     if (field.type === 'bool') risky = now !== before && now === (field.confirm.when !== undefined ? field.confirm.when : true);
     else if (field.type === 'select') risky = now !== before && Array.isArray(field.confirm.values) && field.confirm.values.includes(now);
+    else if (field.type === 'split') risky = [field.key, ...(field.detail || []).map((d) => d.key).filter(Boolean)].some((key) => !sameJson(String(mod.config[key] === undefined ? '{}' : mod.config[key]), config[key]));
     else if (['json', 'namelists', 'namelist', 'entrymap'].includes(field.type)) risky = typeof now === 'string' && !sameJson(String(before === undefined ? '{}' : before), now);
     else risky = now !== before;
     if (risky) out.push(String(field.confirm.text || ('Confirm the change to ' + (field.label || field.key) + '.')));
   });
-  return out;
+  return [...new Set(out)];
 }
 
 function applyMod(modId) {
@@ -1512,7 +1835,7 @@ function modHeadline(mod) {
   if (sel) {
     const i = (sel.options || []).map(String).indexOf(String(cfg[sel.key] ?? ''));
     const text = i >= 0 && sel.optionLabels && sel.optionLabels[i] !== undefined ? sel.optionLabels[i] : String(cfg[sel.key] ?? '');
-    return { text: text || 'Off', on: !/^(off|disabled|)$/i.test(String(cfg[sel.key] ?? '')) };
+    return { text: text || 'Off', on: !isOffValue(cfg[sel.key] ?? '') };
   }
   if (bool) return { text: cfg[bool.key] ? 'On' : 'Off', on: !!cfg[bool.key] };
   return { text: '', on: false };
