@@ -67,6 +67,7 @@
   .status { white-space: pre-line; padding: 4px 6px; border-radius: 0; background: #151515; border: 0; box-shadow: inset 0 0 0 1px #0c0c0c; font-size: 16px; min-height: 0; }
   .region { color: var(--accent); margin: 8px 0 2px; padding-bottom: 1px; border-bottom: 1px solid var(--line); font-size: 16px; }
   .raid { padding: 3px 0; border-bottom: 1px solid #2a2a2a; }
+  .raid.found { outline: 1px solid var(--accent); }
   .raid-name { flex: 1; cursor: pointer; font-size: 16px; color: var(--bright); }
   .raid-ctl { display: flex; margin: 3px 0 0 26px; gap: 4px; }
   .raid-ctl select { width: auto; flex: 1 1 0; min-width: 0; padding: 3px 2px; font-size: 16px; font-weight: normal; }
@@ -323,7 +324,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.1.0';
+const PAGE_VERSION = '2.1.1';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -468,7 +469,7 @@ function renderLive(s) {
   live.forEach((r) => {
     const on = enabled.has(r.n);
     list.append(summaryRow(r.n + (r.x ? ' (' + timeLeft(r.x) + ')' : ''), on ? 'Selected' : 'Not selected', on,
-      () => { $('search').value = r.n; setRaidShow('all'); selectTab('raid'); }));
+      () => openRaid(r.n)));
   });
   const names = new Set(live.map((r) => r.n));
   document.querySelectorAll('#raidList .raid').forEach((row) => {
@@ -645,6 +646,18 @@ function buildRaidRow(c, st, on, setups, isNew) {
   row.addEventListener('input', () => { refreshCustom(); row.classList.toggle('off', !cb.checked); setDirty(true); });
   row.append(top, ctl, more);
   return row;
+}
+
+// The whole list, scrolled to this raid. Never through the search box: a name left there hides every other raid.
+function openRaid(name) {
+  $('search').value = '';
+  setRaidShow('all');
+  selectTab('raid');
+  const row = [...document.querySelectorAll('#raidList .raid')].find((r) => r.dataset.raid === name);
+  if (!row) return;
+  row.scrollIntoView({ block: 'center' });
+  row.classList.add('found');
+  setTimeout(() => row.classList.remove('found'), 2000);
 }
 
 let raidShow = 'all'; // all | on (selected) | live

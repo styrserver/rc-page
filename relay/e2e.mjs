@@ -148,6 +148,14 @@ try {
   await a.js(`sendCommand('setConfig', { mod: 'demo', config: {} })`);
   check('command runs once and is confirmed', await until('confirm', () => a.js(`!pending && /applied/.test($('cmdMsg').textContent)`)) && await pc.js('applied') === 1);
   await pc.shot('pc-connected'); await a.shot('phone-connected');
+  const raids = await a.js(`(() => {
+    const names = Array.from({ length: 30 }, (_, i) => 'Raid ' + i);
+    renderState({ ...currentState, coreActive: true, settingsJson: '{}', catalogJson: JSON.stringify(names.map((n) => ({ n, r: 'Region' }))), liveJson: JSON.stringify([{ n: 'Raid 20', x: null }]) });
+    $('liveList').querySelector('button').click();
+    const box = document.querySelector('.raid.found').getBoundingClientRect();
+    return JSON.stringify([document.querySelectorAll('#raidList .raid:not(.hidden)').length, $('search').value, activeTab, box.top > 0 && box.bottom < innerHeight]);
+  })()`);
+  check('opening a live raid keeps the whole raid list', raids === '[30,"","raid",true]', raids);
 
   await a.go(PAGE + '/rc-page/');
   check('reload within 10 minutes: no new prompt', await online(a) && await a.js(`$('unlockBox').classList.contains('hidden')`));
