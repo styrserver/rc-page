@@ -235,6 +235,14 @@
   #gate li { margin-bottom: 4px; }
   #pairCode { font-size: 20px; text-align: center; }
   #lockBox { text-align: center; }
+  .settings-btn { width: 40px; min-width: 40px; padding: 2px; font-size: 20px; line-height: 1; }
+  #gate { position: relative; }
+  #gate > .settings-btn { position: absolute; top: 4px; right: 0; min-height: 40px; }
+  #settings { max-width: 420px; margin: 0 auto; }
+  #settings .set-head { justify-content: space-between; align-items: center; }
+  #settings .set-head h2 { margin: 0; }
+  #settings .set-head button { flex: none; }
+  body.settings-open #stick, body.settings-open #gate, body.settings-open #app, body.settings-open #dock { display: none; }
   #gate .status { margin-top: 10px; padding: 8px; }
 </style>
 </head>
@@ -245,6 +253,7 @@
       <div class="conn-line">
         <img src="icon-32.png" alt="" width="24" height="24">
         <div id="conn" class="status dim">Connecting...</div>
+        <button type="button" class="settings-btn" aria-label="Settings" title="Settings">&#9881;</button>
       </div>
     </section>
     <div id="cmdMsg" class="status hidden" role="status" title="Tap to hide"></div>
@@ -252,6 +261,7 @@
 
   <div id="gate">
     <header><img src="icon-128.png" alt="" width="72" height="72"><h1>SuperMods Remote</h1></header>
+    <button type="button" class="settings-btn" aria-label="Settings" title="Settings">&#9881;</button>
 
     <section id="pairBox" class="hidden">
       <h2>Pair with your PC</h2>
@@ -330,13 +340,27 @@
 
     </div>
   </div>
-  <section id="logSection">
-    <details id="logDetails">
-      <summary>Log and pairing</summary>
-      <pre id="logBox" class="status dim" style="margin-top:8px;max-height:260px;overflow:auto;font-size:12px"></pre>
-      <div class="row" style="margin-top:8px"><button id="logCopy">Copy log</button><button id="logoutBtn">Unpair this phone</button></div>
-    </details>
-  </section>
+  <div id="settings" class="hidden">
+    <section>
+      <div class="row set-head"><h2>Settings</h2><button type="button" id="setClose">Close</button></div>
+      <div class="f-line"><label for="setLang">Language</label>
+        <select id="setLang"><option value="auto">Automatic</option><option value="en">English</option><option value="pt">Português (Brasil)</option></select></div>
+      <div class="check" id="setAwakeRow"><input id="setAwake" type="checkbox"><label for="setAwake">Keep the screen on</label></div>
+    </section>
+    <section id="setPhone">
+      <h2>This phone</h2>
+      <div id="setLink" class="status dim"></div>
+      <p class="dim">There is no account: this phone is paired with your PC. Turn 2-step verification on or off on the PC, in Mod Settings, Remote.</p>
+      <button id="logoutBtn" class="danger">Unpair this phone</button>
+    </section>
+    <section>
+      <details id="logDetails">
+        <summary>Log</summary>
+        <pre id="logBox" class="status dim" style="margin-top:8px;max-height:260px;overflow:auto;font-size:12px"></pre>
+        <div class="row" style="margin-top:8px"><button id="logCopy">Copy log</button></div>
+      </details>
+    </section>
+  </div>
   <footer id="ver" class="dim" style="text-align:center;font-size:12px;margin-top:6px"></footer>
 </main>
 
@@ -357,7 +381,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.2.0';
+const PAGE_VERSION = '2.3.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -391,9 +415,10 @@ window.addEventListener('error', (e) => plog('error: ' + e.message));
 window.addEventListener('unhandledrejection', (e) => plog('error: ' + (e.reason && e.reason.message || e.reason)));
 function show(el, text, cls) {
   el.textContent = text;
+  el.shown = text; // before translation
   el.className = 'status ' + (cls || '');
   if (LOGGED.has(el.id)) plog(el.id + ': ' + text);
-  if (el.id === 'conn') show($('lockStatus'), text, cls); // the same line on the lock screen
+  if (el.id === 'conn') { show($('lockStatus'), text, cls); show($('setLink'), text, cls); } // the same line on the lock screen and in the settings
 }
 // Success messages go away by themselves; errors stay until tapped.
 let cmdHideTimer = null;
@@ -401,7 +426,341 @@ function flashCmd(text, cls) {
   const box = $('cmdMsg');
   show(box, text, cls);
   clearTimeout(cmdHideTimer);
-  if (cls === 'ok') cmdHideTimer = setTimeout(() => { if (box.textContent === text) box.classList.add('hidden'); }, 3000);
+  if (cls === 'ok') cmdHideTimer = setTimeout(() => { if (box.shown === text) box.classList.add('hidden'); }, 3000);
+}
+
+/* ---------- settings of this phone ---------- */
+const K_PREFS = 'rcPagePrefs'; // { lang: auto | en | pt, awake }
+const prefs = (() => {
+  let v = null;
+  try { v = JSON.parse(localStorage.getItem(K_PREFS)); } catch (_) { /* unreadable: defaults */ }
+  return { lang: v && ['en', 'pt'].includes(v.lang) ? v.lang : 'auto', awake: !!(v && v.awake) };
+})();
+const savePrefs = () => localStorage.setItem(K_PREFS, JSON.stringify(prefs));
+let wakeLock = null;
+async function keepAwake() {
+  if (!navigator.wakeLock) return;
+  if (!prefs.awake) { if (wakeLock) wakeLock.release().catch(() => {}); wakeLock = null; return; }
+  if (document.hidden || (wakeLock && !wakeLock.released)) return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { plog('screen lock: ' + e.name); }
+}
+
+/* ---------- Brazilian Portuguese ---------- */
+// The code and the PC's schemas are written in English; every text on the page passes here on its way to the screen.
+// A text without an entry (names of creatures, maps, setups) stays as it is. Same terms as assets/locales/pt-BR.json.
+const PT = {
+  'Connecting...': 'Conectando...',
+  'Pair with your PC': 'Parear com seu PC',
+  'Open the game on your PC.': 'Abra o jogo no seu PC.',
+  'Mod Settings, Remote, Pair your phone.': 'Mod Settings, Remoto, Parear seu celular.',
+  'Type the code here, then press Allow on the PC.': 'Digite o código aqui e clique em Permitir no PC.',
+  'Code shown on the PC': 'Código mostrado no PC',
+  'Name for this phone': 'Nome deste celular',
+  'Pair': 'Parear',
+  'You pair once. It is kept in this browser only, so pair where you will use it (a home screen icon counts as its own browser).': 'Você pareia uma única vez. O pareamento fica só neste navegador, então pareie onde for usar (um ícone na tela inicial conta como outro navegador).',
+  'Unlock': 'Desbloquear',
+  'Locked': 'Bloqueado',
+  'Your PC': 'Seu PC',
+  'Set up 2-step verification': 'Configurar verificação em duas etapas',
+  'Set up fingerprint, face or passcode': 'Configurar digital, rosto ou senha do celular',
+  'Raid Hunter': 'Raid Hunter',
+  'No data yet. The PC must have the game open.': 'Ainda sem dados. O jogo precisa estar aberto no PC.',
+  'Automation unknown': 'Automação desconhecida',
+  'Turn automation on': 'Ligar automação',
+  'Turn automation off': 'Desligar automação',
+  'Refresh': 'Atualizar',
+  'Live raids': 'Raids ao vivo',
+  'No raids live right now': 'Nenhuma raid ao vivo agora',
+  'Mods': 'Mods',
+  'Setup method': 'Método de configuração',
+  'Auto-setup': 'Autoconfiguração',
+  'Auto-refill Stamina': 'Recarregar Stamina automaticamente',
+  'Faster Autoplay': 'Autoplay mais rápido',
+  'Enable Autoplant': 'Ativar Autoplanta',
+  'Raid map list': 'Lista de mapas de raid',
+  'What do priority and floor mean?': 'O que significam prioridade e andar?',
+  'High': 'Alta',
+  'Medium': 'Média',
+  'Low': 'Baixa',
+  'never yields.': 'nunca cede.',
+  'yields to High, never to Better Tasker.': 'cede à Alta, nunca ao Better Tasker.',
+  'yields to Medium/High and Better Tasker.': 'cede à Média/Alta e ao Better Tasker.',
+  'Auto-10 / Auto-15: starts at floor 1, advances on victory up to 10 or 15, resets to 0 after 10 defeats in a row.': 'Auto-10 / Auto-15: começa no andar 1, avança a cada vitória até 10 ou 15 e volta a 0 após 10 derrotas seguidas.',
+  'Priority and floor show once a raid is checked.': 'Prioridade e andar aparecem quando a raid é marcada.',
+  'Filter raids': 'Filtrar raids',
+  'All': 'Todos',
+  'None': 'Nenhum',
+  'Selected': 'Selecionadas',
+  'Live now': 'Ao vivo',
+  'No raids to show yet.': 'Ainda não há raids para mostrar.',
+  'No raids match.': 'Nenhuma raid encontrada.',
+  'Select all': 'Selecionar todas',
+  'Select none': 'Desmarcar todas',
+  'Select shown': 'Selecionar visíveis',
+  'Unselect shown': 'Desmarcar visíveis',
+  'Event': 'Evento',
+  'NEW': 'NOVO',
+  'LIVE': 'AO VIVO',
+  'Custom': 'Personalizado',
+  'Stamina and setup for this raid': 'Stamina e configuração desta raid',
+  'Default (global)': 'Padrão (global)',
+  'Default': 'Padrão',
+  'On': 'Ligado',
+  'Off': 'Desligado',
+  'Unsaved changes': 'Alterações não salvas',
+  'Undo changes': 'Desfazer',
+  'Apply to PC': 'Aplicar no PC',
+  'Settings': 'Configurações',
+  'Close': 'Fechar',
+  'Language': 'Idioma',
+  'Automatic': 'Automático',
+  'Keep the screen on': 'Manter a tela ligada',
+  'This phone': 'Este celular',
+  'There is no account: this phone is paired with your PC. Turn 2-step verification on or off on the PC, in Mod Settings, Remote.': 'Não existe conta: este celular está pareado com seu PC. Ligue ou desligue a verificação em duas etapas no PC, em Mod Settings, Remoto.',
+  'Unpair this phone': 'Desparear este celular',
+  'Log': 'Log',
+  'Copy log': 'Copiar log',
+  'Copied': 'Copiado',
+  'Select text to copy': 'Selecione o texto para copiar',
+  'Tap to hide': 'Toque para ocultar',
+  'Raid Hunter is not running on the PC': 'O Raid Hunter não está ativo no PC',
+  'Automation on, waiting for a raid': 'Automação ligada, aguardando uma raid',
+  'Automation off, not raiding': 'Automação desligada, sem raid',
+  'unknown raid': 'raid desconhecida',
+  'Raiding': 'Em raid',
+  'Setup': 'Configuração',
+  'ending': 'terminando',
+  'Open': 'Abrir',
+  'Home': 'Início',
+  'Raids': 'Raids',
+  'Daycare': 'Creche',
+  'Reset': 'Redefinir',
+  'Filter': 'Filtrar',
+  'Filter by name': 'Filtrar por nome',
+  'Settings for this item': 'Configurações deste item',
+  'and': 'e',
+  'Tap a name to move it.': 'Toque em um nome para movê-lo.',
+  'Tap a creature to add it to the queue or take it out.': 'Toque em uma criatura para colocá-la na fila ou tirá-la.',
+  'The queue is empty.': 'A fila está vazia.',
+  'Added': 'Adicionada',
+  'Taken out': 'Retirada',
+  'Queue': 'Fila',
+  'Creatures': 'Criaturas',
+  'Creatures to hunt': 'Criaturas para caçar',
+  'Keep': 'Manter',
+  'Sell': 'Vender',
+  'Squeeze': 'Espremer',
+  'Disenchant': 'Desencantar',
+  'Autosell': 'Autovenda',
+  'Autoplant': 'Autoplanta',
+  'Autosqueeze': 'Autoespremer',
+  'Autodust': 'Autodust',
+  'Autocollect Dragon Plant': 'Coletar Planta Dragão automaticamente',
+  'Sell or devour grey creatures': 'Vender ou devorar criaturas cinzas',
+  'Sell or devour sealed creatures': 'Vender ou devorar criaturas seladas',
+  'Auto-inject sealed creatures': 'Autoinjetar criaturas seladas',
+  'Squeeze genes between (%)': 'Espremer genes entre (%)',
+  'Squeeze genes from': 'Espremer genes de',
+  'Squeeze genes to': 'Espremer genes até',
+  'Keep genes between': 'Manter genes entre',
+  'Keep genes between (%)': 'Manter genes entre (%)',
+  'Don\'t sell or devour sealed creature': 'Não vender ou devorar criatura selada',
+  'Don\'t auto-inject creature': 'Não autoinjetar criatura',
+  'Keep upgrades to level 50': 'Manter upgrades até o nível 50',
+  'Auto-squeeze sealed creatures': 'Autoespremer criaturas seladas',
+  'This turns on selling or devouring grey creatures. They are gone for good.': 'Isto liga a venda ou devoração de criaturas cinzas. Elas somem para sempre.',
+  'This turns on selling or devouring sealed creatures. They are gone for good.': 'Isto liga a venda ou devoração de criaturas seladas. Elas somem para sempre.',
+  'This turns on injecting sealed creatures, which costs gold and cannot be undone.': 'Isto liga a injeção de criaturas seladas, que custa ouro e não pode ser desfeita.',
+  'This turns on Autosqueeze, which consumes creatures for good.': 'Isto liga o Autoespremer, que consome criaturas para sempre.',
+  'This turns on Autodust, which turns equipment into dust for good.': 'Isto liga o Autodust, que transforma equipamentos em poeira para sempre.',
+  'This switches Autoseller to Autosell, which sells creatures for good.': 'Isto muda o Autoseller para Autovenda, que vende criaturas para sempre.',
+  'You are changing what Autoseller keeps, sells, squeezes or disenchants. What it takes is gone for good.': 'Você está mudando o que o Autoseller mantém, vende, espreme ou desencanta. O que ele pegar some para sempre.',
+  'Apply to the PC?': 'Aplicar no PC?',
+  'Unpair this phone? You need a new code from the PC to use it again.': 'Desparear este celular? Você precisará de um novo código do PC para usá-lo de novo.',
+  'Maps': 'Mapas',
+  'Map': 'Mapa',
+  'Equipment': 'Equipamento',
+  'Fallback': 'Reserva',
+  'Fallback map': 'Mapa reserva',
+  'Farmed when there is no usable boosted map.': 'Usado quando não há mapa boosted disponível.',
+  'Floor': 'Andar',
+  'Default floor': 'Andar padrão',
+  'Default floor for this map': 'Andar padrão deste mapa',
+  'Setup and stamina for this map': 'Configuração e stamina deste mapa',
+  'Map, floor, setup and stamina for this creature': 'Mapa, andar, configuração e stamina desta criatura',
+  '(use the default)': '(usar o padrão)',
+  '(default)': '(padrão)',
+  '(none)': '(nenhum)',
+  'Use suggested map': 'Usar mapa sugerido',
+  'New Task+ only': 'Só Nova Task+',
+  'Enabled': 'Habilitado',
+  'Auto-complete tasks': 'Concluir tasks automaticamente',
+  'Autohandle Daycare': 'Gerenciar Creche automaticamente',
+  'Totals': 'Totais',
+  'Loot report': 'Relatório de saque',
+  'Loot': 'Saque',
+  'Totals follow the filter of the panel on the PC.': 'Os totais seguem o filtro do painel no PC.',
+  'Battles': 'Batalhas',
+  'Wins / losses': 'Vitórias / derrotas',
+  'Play time': 'Tempo de jogo',
+  'Gold': 'Ouro',
+  'Experience': 'Experiência',
+  'Runes': 'Runas',
+  'Dust': 'Poeira',
+  'Shiny / sealed': 'Shiny / seladas',
+  'Stamina spent / recovered': 'Stamina gasta / recuperada',
+  'Dragon Plant collects': 'Coletas da Planta Dragão',
+  'Not shown': 'Não mostrados',
+  'All maps': 'Todos os mapas',
+  'All floors': 'Todos os andares',
+  'Unknown map': 'Mapa desconhecido',
+  'Unknown floor': 'Andar desconhecido',
+  'Saving...': 'Salvando...',
+  'Switching automation...': 'Alternando automação...',
+  'Refreshing...': 'Atualizando...',
+  'Sent, waiting for the PC...': 'Enviado, aguardando o PC...',
+  'Saved': 'Salvo',
+  'Automation updated': 'Automação atualizada',
+  'Refreshed': 'Atualizado',
+  'Done': 'Pronto',
+  'Not saved': 'Não salvo',
+  'Not changed': 'Não alterado',
+  'Refresh failed': 'Falha ao atualizar',
+  'Refused': 'Recusado',
+  'Send failed': 'Falha ao enviar',
+  'Failed': 'Falhou',
+  'error': 'erro',
+  'connection lost': 'conexão perdida',
+  'settings applied': 'configurações aplicadas',
+  'Better Boosted Maps settings applied': 'configurações do Better Boosted Maps aplicadas',
+  'Better Tasker settings applied': 'configurações do Better Tasker aplicadas',
+  'Autoseller settings applied': 'configurações do Autoseller aplicadas',
+  'Better Daycare settings applied': 'configurações do Better Daycare aplicadas',
+  'Loot report filter applied': 'filtro do relatório aplicado',
+  'state refreshed': 'dados atualizados',
+  'settings window is open on the PC': 'a janela de configurações está aberta no PC',
+  'stale command (check clocks)': 'comando antigo (confira os relógios)',
+  'Dragon Plant not purchased': 'Planta Dragão não comprada',
+  'Better Tasker is busy switching state, try again': 'o Better Tasker está mudando de estado, tente de novo',
+  'close the Daycare window on the PC first': 'feche antes a janela da Creche no PC',
+  'unknown setup method': 'método de configuração desconhecido',
+  'unknown creature': 'criatura desconhecida',
+  'not eligible for Daycare': 'não pode ir para a Creche',
+  'Waiting for the PC settings. Press Refresh.': 'Aguardando as configurações do PC. Toque em Atualizar.',
+  'Config too large to send': 'Configuração grande demais para enviar',
+  'Cancelled, nothing was sent.': 'Cancelado, nada foi enviado.',
+  'These settings changed on the PC. "Undo changes" loads them; your edits stay until then.': 'Estas configurações mudaram no PC. "Desfazer" carrega as novas; suas edições ficam até lá.',
+  'Press Allow on the PC.': 'Clique em Permitir no PC.',
+  'Looking for the PC...': 'Procurando o PC...',
+  'Pairing failed': 'Falha ao parear',
+  'no connection to the relay': 'sem conexão com o servidor de pareamento',
+  'the relay closed the connection': 'o servidor de pareamento encerrou a conexão',
+  'the code has 16 letters and digits': 'o código tem 16 letras e números',
+  'no answer from the PC. Is the code still shown there?': 'sem resposta do PC. O código ainda aparece lá?',
+  'the PC refused this phone': 'o PC recusou este celular',
+  'not connected to the PC': 'sem conexão com o PC',
+  'this phone lost its key. Pair again.': 'este celular perdeu sua chave. Pareie de novo.',
+  'this phone was removed on the PC. Pair again.': 'este celular foi removido no PC. Pareie de novo.',
+  '2-step verification was not set up in time. Pair again.': 'a verificação em duas etapas não foi configurada a tempo. Pareie de novo.',
+  'the PC stopped answering': 'o PC parou de responder',
+  'the PC closed the connection': 'o PC encerrou a conexão',
+  'no direct connection. Try the same Wi-Fi as the PC.': 'sem conexão direta. Tente o mesmo Wi-Fi do PC.',
+  'PC not reachable. Is the game open and the remote on?': 'PC inacessível. O jogo está aberto e o remoto ligado?',
+  'Connected to your PC': 'Conectado ao seu PC',
+  'Connecting to your PC...': 'Conectando ao seu PC...',
+  'Reconnecting...': 'Reconectando...',
+  'PC found. One last step: your PC will ask for this each time you connect.': 'PC encontrado. Último passo: seu PC vai pedir isto sempre que você conectar.',
+  'PC found. Confirm it is you.': 'PC encontrado. Confirme que é você.',
+  'this browser has no passkeys. Use another browser, or turn 2-step off on the PC.': 'este navegador não tem passkeys. Use outro navegador ou desligue as duas etapas no PC.',
+  'Cancelled or timed out. Try again.': 'Cancelado ou tempo esgotado. Tente de novo.'
+};
+// Texts with something in the middle; what is captured is translated too.
+const PT_RULES = [
+  [/^(.+): (On|Off)$/, '$1: $2'],
+  [/^Battles ([\d.,]+)$/, 'Batalhas $1'],
+  [/^Floor (\d+)$/, 'Andar $1'],
+  [/^(.+) \((\d[\d.,]*)\)$/, '$1 ($2)'],
+  [/^(\d+) of (\d+) selected \(max (\d+)\)$/, '$1 de $2 selecionados (máx. $3)'],
+  [/^(\d+) of (\d+) selected$/, '$1 de $2 selecionados'],
+  [/^Limit is (\d+) selected; the rest were left off\.$/, 'O limite é $1; os demais ficaram desmarcados.'],
+  [/^(\d+) min left$/, 'faltam $1 min'],
+  [/^(\d+) h left$/, 'faltam $1 h'],
+  [/^Floor (\d+), Setup: (.+)$/, 'Andar $1, Configuração: $2'],
+  [/^PC last seen (.+) ago$/, 'PC visto há $1'],
+  [/^PC last reported (.+) ago$/, 'Último envio do PC há $1'],
+  [/^(?:(.+): no|No) answer from the PC\. PC last seen (.+) ago\. Is the game tab open and signed in\?$/, '$1: sem resposta do PC. PC visto há $2. A aba do jogo está aberta e conectada?'],
+  [/^(?:(.+): no|No) answer from the PC\. Is the game tab open and signed in\?$/, '$1: sem resposta do PC. A aba do jogo está aberta e conectada?'],
+  [/^The queue is full \((\d+)\)\.$/, 'A fila está cheia ($1).'],
+  [/^(.+), number (\d+) in the queue, take out$/, '$1, número $2 na fila, retirar'],
+  [/^(.+), add to the queue$/, '$1, colocar na fila'],
+  [/^Settings for (.+)$/, 'Configurações de $1'],
+  [/^Disenchant (AD|AP|HP)$/, 'Desencantar $1'],
+  [/^Keep genes between, from$/, 'Manter genes entre, de'],
+  [/^Keep genes between, to$/, 'Manter genes entre, até'],
+  [/^(.+) \(in (.+) of battles\)$/, '$1 (em $2 das batalhas)'],
+  [/^(.+): enter a whole number from (\d+) to (\d+)$/, '$1: digite um número inteiro de $2 a $3'],
+  [/^(.+) cannot be above "(.+)"$/, '$1 não pode ser maior que "$2"'],
+  [/^Close the (.+) window on the PC first$/, 'Feche antes a janela do $1 no PC']
+];
+const trCache = new Map();
+let ptOn = false;
+function tr(text) {
+  if (!ptOn || !/[a-z]/i.test(text)) return text;
+  if (trCache.has(text)) return trCache.get(text);
+  if (trCache.size > 5000) trCache.clear();
+  const out = translateText(text);
+  trCache.set(text, out);
+  return out;
+}
+const lookUp = (key) => (Object.prototype.hasOwnProperty.call(PT, key) ? PT[key] : undefined);
+function translateText(text) {
+  const key = text.replace(/\s+/g, ' ').trim();
+  const pad = (t) => (/^\s/.test(text) ? ' ' : '') + t + (/\s$/.test(text) ? ' ' : '');
+  let hit = lookUp(key);
+  if (hit !== undefined) return pad(hit);
+  hit = lookUp(key[0].toLowerCase() + key.slice(1)); // an error at the start of a line
+  if (hit !== undefined) return pad(hit[0].toUpperCase() + hit.slice(1));
+  if (/\S\n+\S/.test(text)) return text.split('\n').map((l) => (l.trim() ? tr(l) : l)).join('\n');
+  for (const [re, to] of PT_RULES) {
+    const m = re.exec(key);
+    if (m) return pad(to.replace(/\$(\d)/g, (_, i) => tr(m[i] || '')));
+  }
+  const pair = /^([^:]+): (.+)$/.exec(key); // "Autodust: On", "Saved: settings applied"
+  if (pair && tr(pair[1]) !== pair[1]) return pad(tr(pair[1]) + ': ' + tr(pair[2]));
+  return text;
+}
+const TR_ATTRS = ['placeholder', 'title', 'aria-label'];
+const trDone = new WeakMap(); // text node or element -> what was there and what replaced it
+function trNode(node) {
+  if (node.nodeType === 3) {
+    if (node.parentElement && node.parentElement.closest('#logBox, script, style')) return;
+    const was = trDone.get(node);
+    const src = was && was.out === node.data ? was.src : node.data;
+    const out = tr(src);
+    if (out !== src || was) trDone.set(node, { src, out });
+    if (out !== node.data) node.data = out;
+    return;
+  }
+  if (node.nodeType !== 1) return;
+  TR_ATTRS.forEach((name) => {
+    const now = node.getAttribute(name);
+    if (!now) return;
+    const all = trDone.get(node) || {};
+    const src = all[name] && all[name].out === now ? all[name].src : now;
+    const out = tr(src);
+    if (out !== src || all[name]) { all[name] = { src, out }; trDone.set(node, all); }
+    if (out !== now) node.setAttribute(name, out);
+  });
+  node.childNodes.forEach(trNode);
+}
+const trObserver = new MutationObserver((list) => list.forEach((m) => (m.type === 'childList' ? m.addedNodes.forEach(trNode) : trNode(m.target))));
+function applyLanguage() {
+  ptOn = prefs.lang === 'pt' || (prefs.lang === 'auto' && /^pt\b/i.test(navigator.language || ''));
+  document.documentElement.lang = ptOn ? 'pt-BR' : 'en';
+  trCache.clear();
+  trObserver.disconnect();
+  trNode(document.body);
+  if (ptOn) trObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: TR_ATTRS });
 }
 
 /* ---------- connection ---------- */
@@ -867,7 +1226,6 @@ function selectTab(id) {
     b.setAttribute('aria-selected', String(b.dataset.tab === id));
   });
   syncApplyBar();
-  syncLogSection();
   if (!changed) return;
   window.scrollTo(0, tabScroll[id] || 0);
   const on = document.querySelector('#tabBar .tab.active');
@@ -1814,7 +2172,7 @@ function applyMod(modId) {
   }
   if (JSON.stringify(config).length > 55000) { modMessage(modId, 'Config too large to send', 'bad'); return; }
   const warnings = riskyChanges(mod, config);
-  if (warnings.length && !window.confirm(warnings.join('\n\n') + '\n\nApply to the PC?')) { modMessage(modId, 'Cancelled, nothing was sent.', 'dim'); return; }
+  if (warnings.length && !window.confirm(tr(warnings.join('\n\n') + '\n\nApply to the PC?'))) { modMessage(modId, 'Cancelled, nothing was sent.', 'dim'); return; }
   modPanel(modId).querySelector('[data-role="msg"]').className = 'status hidden';
   sendCommand('setConfig', { mod: modId, config }, { mod: modId });
 }
@@ -2179,11 +2537,18 @@ function showScreen(name) {
   $('stick').classList.toggle('hidden', !app);
   $('app').classList.toggle('hidden', !app);
   $('dock').classList.toggle('hidden', !app);
-  $('logoutBtn').classList.toggle('hidden', name === 'pair');
-  syncLogSection();
+  if (name === 'pair') $('setPhone').classList.add('hidden');
   window.scrollTo(0, app ? tabScroll[activeTab] || 0 : 0);
 }
-function syncLogSection() { $('logSection').classList.toggle('hidden', screen === 'app' && activeTab !== 'home'); }
+// Settings lie over whichever screen is open and hold nothing from the PC, so they also work while locked.
+function toggleSettings(open) {
+  if (open && screen === 'app') tabScroll[activeTab] = window.scrollY;
+  document.body.classList.toggle('settings-open', open);
+  $('settings').classList.toggle('hidden', !open);
+  $('setPhone').classList.toggle('hidden', screen === 'pair');
+  $('logBox').textContent = logLines.join('\n');
+  window.scrollTo(0, !open && screen === 'app' ? tabScroll[activeTab] || 0 : 0);
+}
 // Unsaved edits stay in the hidden controls and are back after unlocking.
 function lock() {
   if (pending) resolvePending({ ok: false, msg: 'connection lost' });
@@ -2227,7 +2592,7 @@ function enterApp() {
 }
 
 $('logoutBtn').addEventListener('click', () => {
-  if (window.confirm('Unpair this phone? You need a new code from the PC to use it again.')) unpair();
+  if (window.confirm(tr('Unpair this phone? You need a new code from the PC to use it again.'))) { unpair(); toggleSettings(false); }
 });
 $('autoBtn').addEventListener('click', () => {
   const next = $('autoBtn').dataset.next;
@@ -2286,6 +2651,16 @@ const pairHash = /^#pair=([0-9A-Za-z-]{16,24})$/.exec(location.hash);
 if (pairHash) { $('pairCode').value = pairHash[1]; history.replaceState(null, '', location.pathname + location.search); }
 // Left by the old sign-in, which this page no longer has.
 ['rcPageRefreshToken', 'rcPageDevice', 'rcPageDevices'].forEach((k) => localStorage.removeItem(k));
+document.querySelectorAll('.settings-btn').forEach((b) => b.addEventListener('click', () => toggleSettings(true)));
+$('setClose').addEventListener('click', () => toggleSettings(false));
+$('setLang').value = prefs.lang;
+$('setLang').addEventListener('change', () => { prefs.lang = $('setLang').value; savePrefs(); applyLanguage(); });
+$('setAwake').checked = prefs.awake;
+$('setAwakeRow').classList.toggle('hidden', !navigator.wakeLock);
+$('setAwake').addEventListener('change', () => { prefs.awake = $('setAwake').checked; savePrefs(); keepAwake(); });
+document.addEventListener('visibilitychange', keepAwake); // the browser drops the lock when the page is hidden
+keepAwake();
+applyLanguage();
 if (linkOf()) enterApp(); else showScreen('pair');
 </script>
 </body>
