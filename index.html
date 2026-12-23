@@ -110,6 +110,11 @@
   #dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: #111; padding-bottom: env(safe-area-inset-bottom); }
   .stat-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid #262626; }
   .stat-row b { font-weight: normal; color: var(--bright); text-align: right; }
+  /* Gauge, as the loot luck meter on the PC */
+  .gauge { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+  .gauge-bar { position: relative; flex: 1; height: 12px; border: 1px solid #000; background: linear-gradient(to right, #e03c3c, #f0c830, #3cc850); }
+  .gauge-bar.off { opacity: .35; }
+  .gauge-bar i { position: absolute; top: -5px; bottom: -5px; width: 6px; margin-left: -3px; background: #fff; border: 1px solid #000; }
   details.list-fold > summary { padding: 4px 0; }
   .field-note.warn { color: var(--yellow); }
   #stick header { margin: 0 0 3px; }
@@ -381,7 +386,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.3.3';
+const PAGE_VERSION = '2.3.4';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -600,6 +605,19 @@ const PT = {
   'Loot report': 'Relatório de saque',
   'Loot': 'Saque',
   'Totals follow the filter of the panel on the PC.': 'Os totais seguem o filtro do painel no PC.',
+  'Totals follow the map and floor chosen in Loot report.': 'Os totais seguem o mapa e o andar escolhidos no Relatório de saque.',
+  'Luck': 'Sorte',
+  'dropped / expected': 'obtido / esperado',
+  'Average genes': 'Média de genes',
+  'Loot luck': 'Sorte no loot',
+  'Too few wins yet': 'Poucas vitórias',
+  'Very unlucky': 'Muito azar',
+  'Unlucky': 'Azar',
+  'Average': 'Normal',
+  'Lucky': 'Sorte',
+  'Very lucky': 'Muita sorte',
+  'Sealed': 'Selado',
+  'Shiny': 'Shiny',
   'Battles': 'Batalhas',
   'Wins / losses': 'Vitórias / derrotas',
   'Play time': 'Tempo de jogo',
@@ -1174,7 +1192,7 @@ function sendCommand(cmd, args, meta) {
 /* ---------- other mods: one tab each, drawn from the schema the PC publishes ---------- */
 // state.configsJson = { <modId>: { title, schema: [field...], config: {...} } }. When the PC publishes none
 // (older extension build, or no other mod loaded) none of this shows and the page is just Raid Hunter.
-// Field types: bool, select, number, text, heading, stat, slots (items), boolmap (items), nummap (items, min, max), json.
+// Field types: bool, select, number, text, heading, stat, gauge, slots (items), boolmap (items), nummap (items, min, max), json.
 let modConfigs = null;
 let activeTab = 'home';
 const modSig = {};
@@ -1197,6 +1215,15 @@ function summaryRow(name, state, on, open) {
   return row;
 }
 const statRow = (label, value, cls) => mk('div', { className: 'stat-row' }, mk('span', { className: cls || '', textContent: label }), mk('b', { textContent: value }));
+// field: { type: 'gauge', label, text, value?: 0-100, color? }; without a value the bar is dimmed and has no needle.
+function gaugeRow(field) {
+  const known = Number.isFinite(field.value);
+  const bar = mk('div', { className: 'gauge-bar' + (known ? '' : ' off') });
+  if (known) { const needle = mk('i'); needle.style.left = Math.max(0, Math.min(100, field.value)) + '%'; bar.append(needle); }
+  const word = mk('span', { textContent: String(field.text || '') });
+  if (typeof field.color === 'string') word.style.color = field.color;
+  return mk('div', { className: 'gauge' }, mk('span', { textContent: String(field.label || '') }), bar, word);
+}
 // "Label: value" -> [label, value], else null
 function statParts(field) {
   const m = /^([^:]{1,40}):\s(.+)$/.exec(String(field && field.label || ''));
@@ -2029,6 +2056,7 @@ function fillPanel(modId) {
       if (stat) body.append(statRow(...stat));
       return;
     }
+    if (field.type === 'gauge') { body.append(gaugeRow(field)); return; }
     if (field.type === 'slots') { body.append(fieldSlots(modId, field)); return; }
     if (field.type === 'heading') {
       // Read-only mods (Hunt Analyzer) send their numbers as "Label: value" headings: draw them as rows.
