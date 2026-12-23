@@ -24,7 +24,7 @@ const ms = readFileSync(join(EXT, 'mods/Super_Mods/Mod_Settings.js'), 'utf8').re
 const cut = (a, b) => ms.slice(ms.indexOf(a), ms.indexOf(b, ms.indexOf(a)));
 const uiHtml = cut('<div id="remote-link-section"', '`;\n        rightColumn.appendChild(remoteContent)');
 const uiJs = cut('// SuperMods Remote for everyone: pair', '// Admin sign-in for chat moderation (window');
-const words = JSON.parse(readFileSync(join(EXT, 'assets/locales/en-US.json'), 'utf8')).mods.betterUI;
+const locale = JSON.parse(readFileSync(join(EXT, 'assets/locales/en-US.json'), 'utf8')), words = { ...locale.common, ...locale.mods.betterUI };
 const pcHtml = `<!DOCTYPE html><meta charset="utf-8"><body style="background:#222;width:420px;font-family:sans-serif"><div id="c"></div><script>
 window.applied = 0; window.logs = [];
 ['log', 'warn', 'error'].forEach((k) => { const real = console[k]; console[k] = (...a) => { logs.push(a.map((x) => x && x.message || String(x)).join(' ')); real(...a); }; });
@@ -32,7 +32,7 @@ window.BARemoteMods = { demo: { title: 'Demo', signature: () => String(applied),
 ${engine}
 const W = ${JSON.stringify(words)}, t = (k) => { const v = W[k.split('.').pop()]; if (!v) throw new Error('missing ' + k); return v; };
 const tReplace = (k, r) => Object.entries(r).reduce((s, [a, b]) => s.replace('{' + a + '}', b), t(k));
-const settingsCheckboxRowHtml = (id, l) => '<label><input type="checkbox" id="' + id + '">' + l + '</label><br>';
+const settingsCheckboxRowHtml = (id, l) => '<div><label><input type="checkbox" id="' + id + '">' + l + '</label></div>';
 const applyAdvancedActionButtonStyle = () => {}, modSettingsModalWatchCleanups = [], content = document.getElementById('c');
 content.innerHTML = \`${uiHtml}\`;
 ${uiJs}
@@ -158,7 +158,7 @@ try {
   check('opening a live raid keeps the whole raid list', raids === '[30,"","raid",true]', raids);
 
   await a.go(PAGE + '/rc-page/');
-  check('reload within 10 minutes: no new prompt', await online(a) && await a.js(`$('unlockBox').classList.contains('hidden')`));
+  check('reload within 15 minutes: no new prompt', await online(a) && await a.js(`$('unlockBox').classList.contains('hidden')`));
 
   await pc.js('SuperModLink.setTwoStep(false); SuperModLink.setTwoStep(true)');
   check('2-step switched on drops the phone and asks again', await unlock(a));
@@ -194,6 +194,16 @@ try {
   check('phone reconnects to it (asks 2-step)', await until('asked', () => a.js(`!$('unlockBox').classList.contains('hidden')`), 30000), await a.js(`$('conn').textContent`));
   await a.js(`$('unlockBtn').click()`);
   await online(a);
+  // A reloaded game tab has forgotten who was verified, so opening the page needs the passkey again.
+  const reopen = async () => { await pc2.go(PC + '/pc'); await until('pc online', async () => (await info(pc2)).status === 'online'); await a.go(PAGE + '/rc-page/'); };
+  await reopen();
+  check('opening the page asks for the passkey without a tap', await online(a) && await a.js(`logLines.join().includes('asks for 2-step passkey')`), await a.js(`logLines.join('\\n')`));
+  await a.call('WebAuthn.setUserVerified', { authenticatorId: a.auth, isUserVerified: false });
+  await reopen();
+  check('refused automatic prompt: button stays, no error', await until('refused', () => a.js(`logLines.join().includes('(automatic)')`)) && await a.js(`!connected && $('unlockBtn').offsetHeight > 0 && !$('unlockBtn').disabled && $('unlockMsg').classList.contains('hidden')`));
+  await a.call('WebAuthn.setUserVerified', { authenticatorId: a.auth, isUserVerified: true });
+  await a.js(`$('unlockBtn').click()`);
+  check('the button unlocks after that', await online(a));
   const roomOf = () => pc2.js("JSON.parse(localStorage.superModLink).room");
   const oldRoom = await roomOf();
   await pc2.js(`document.querySelector('#remote-link-phones button').click()`);

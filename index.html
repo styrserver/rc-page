@@ -381,7 +381,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.3.2';
+const PAGE_VERSION = '2.3.3';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -2427,6 +2427,7 @@ function onLinkMessage(m, alive) {
     clockSkew = m.now - Date.now();
     lastPresence = { id: 'link', at: m.now };
     connected = true;
+    autoUnlock = false;
     $('unlockBox').classList.add('hidden');
     show($('conn'), 'Connected to your PC', 'ok');
     if (!synced) sendCommand('getState', undefined, { auto: true });
@@ -2442,8 +2443,13 @@ function onLinkMessage(m, alive) {
   }
 }
 
-// 2-step verification: the PC checks a passkey (fingerprint, face or phone passcode). Browsers want a tap first.
+// 2-step verification: the PC checks a passkey (fingerprint, face or phone passcode).
+// Opening the page or coming back to it asks once by itself; the button stays for browsers that want a tap first,
+// for a cancelled prompt and for the first setup.
+let autoUnlock = true;
+let openPrompt = null; // AbortController of the passkey prompt on screen
 function askPasskey(m) {
+  if (openPrompt) openPrompt.abort(); // it answers an older connection
   const enroll = m.need === 'enroll';
   $('lockTitle').textContent = enroll ? 'Set up 2-step verification' : 'Locked';
   $('unlockBtn').textContent = enroll ? 'Set up fingerprint, face or passcode' : 'Unlock';
@@ -2451,30 +2457,36 @@ function askPasskey(m) {
   $('unlockBox').classList.remove('hidden');
   show($('conn'), enroll ? 'PC found. One last step: your PC will ask for this each time you connect.' : 'PC found. Confirm it is you.', 'warn');
   $('unlockBtn').disabled = false;
-  $('unlockBtn').onclick = async () => {
-    $('unlockBtn').disabled = true;
+  const unlock = async (auto) => {
+    if (openPrompt) openPrompt.abort();
+    const mine = openPrompt = new AbortController();
+    $('unlockBtn').disabled = !auto; // a tap may replace an automatic prompt that never showed
     try {
       if (!window.PublicKeyCredential) throw new Error('this browser has no passkeys. Use another browser, or turn 2-step off on the PC.');
       const challenge = fromB64url(m.challenge);
       if (enroll) {
-        const c = await navigator.credentials.create({ publicKey: {
+        const c = await navigator.credentials.create({ signal: mine.signal, publicKey: {
           challenge, rp: { name: 'SuperMods Remote' }, user: { id: randomBytes(16), name: 'SuperMods Remote', displayName: 'SuperMods Remote' },
           pubKeyCredParams: [{ type: 'public-key', alg: -7 }], attestation: 'none', timeout: 110000,
           authenticatorSelection: { userVerification: 'required', residentKey: 'discouraged' }
         } });
         linkSend({ t: 'enroll', id: b64url(c.rawId), pub: toB64(c.response.getPublicKey()) });
       } else {
-        const c = await navigator.credentials.get({ publicKey: {
+        const c = await navigator.credentials.get({ signal: mine.signal, publicKey: {
           challenge, allowCredentials: [{ type: 'public-key', id: fromB64url(m.id) }], userVerification: 'required', timeout: 110000
         } });
         linkSend({ t: 'passkey', clientData: toB64(c.response.clientDataJSON), authData: toB64(c.response.authenticatorData), sig: toB64(c.response.signature) });
       }
     } catch (e) {
+      if (mine.signal.aborted) return;
       $('unlockBtn').disabled = false;
-      plog('2-step: ' + e.name);
+      plog('2-step: ' + e.name + (auto ? ' (automatic)' : ''));
+      if (auto && e.name === 'NotAllowedError') return; // refused without a tap, or cancelled: the button is there
       show($('unlockMsg'), e.name === 'NotAllowedError' ? 'Cancelled or timed out. Try again.' : 'Failed: ' + e.message, 'bad');
-    }
+    } finally { if (openPrompt === mine) openPrompt = null; }
   };
+  $('unlockBtn').onclick = () => unlock(false);
+  if (autoUnlock && !enroll && !document.hidden) { autoUnlock = false; unlock(true); }
 }
 
 async function linkLoop(gen) {
@@ -2560,6 +2572,7 @@ function lock() {
 let pausedByHidden = false;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    if (!openPrompt) autoUnlock = true; // a prompt that hides the page itself must not ask again in a loop
     if (running) { plog('link: paused, page hidden'); pausedByHidden = true; stopStream(); }
   } else if (pausedByHidden || (!connected && screen === 'lock')) {
     // Back in view: reconnect if we paused, or if the stream died while the tab was hidden.
