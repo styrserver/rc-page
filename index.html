@@ -405,7 +405,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.4.3';
+const PAGE_VERSION = '2.4.4';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -1721,7 +1721,7 @@ const openSlot = {}; // modId -> name of the tile whose details are open (kept w
 function fieldSlots(modId, field) {
   const wrap = mk('div');
   const items = (Array.isArray(field.items) ? field.items : []).filter((i) => i && typeof i === 'object');
-  wrap.append(mk('div', { className: 'slot-title', textContent: String(field.label || '') + ' (' + exactNum(items.reduce((sum, i) => sum + (Number(i.count) || 0), 0)) + ')' }));
+  wrap.append(mk('div', { className: 'slot-title', textContent: String(field.label || '') + ' (' + shortNum(items.reduce((sum, i) => sum + (Number(i.count) || 0), 0)) + ')' }));
   const grid = mk('div', { className: 'slots' });
   const info = mk('div', { className: 'slot-info hidden' });
   const showInfo = (item, slot) => {
