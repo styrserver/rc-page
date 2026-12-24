@@ -11,8 +11,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#141414">
 <style>
-  * { box-sizing: border-box; }
-  html, body { touch-action: manipulation; overscroll-behavior-y: none; }
+  * { box-sizing: border-box; touch-action: pan-x pan-y; }
+  html, body { overscroll-behavior-y: none; }
   button:disabled { opacity: .5; cursor: default; }
   .row > * { flex: 1 1 auto; }
   .check input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
@@ -404,7 +404,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.4.1';
+const PAGE_VERSION = '2.4.2';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -2871,7 +2871,22 @@ async function checkForNewPage() {
 }
 checkForNewPage();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForNewPage(); });
-['gesturestart', 'gesturechange', 'gestureend'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault()));
+['gesturestart', 'gesturechange', 'gestureend'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
+// Pinch zoom also starts on creature tiles and other inner lists: cancel every two-finger touch.
+['touchstart', 'touchmove'].forEach((n) => document.addEventListener(n, (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false }));
+// iOS can still zoom on a double tap outside the controls (text, the luck gauge) despite touch-action: cancel the
+// second tap there, and click by hand so quick taps on clickable rows and tiles still count.
+let lastTap = null;
+document.addEventListener('touchend', (e) => {
+  const t = e.changedTouches[0];
+  const prev = lastTap;
+  lastTap = e.touches.length ? null : { time: e.timeStamp, x: t.clientX, y: t.clientY };
+  if (!prev || !lastTap || !e.cancelable) return;
+  if (e.timeStamp - prev.time > 350 || Math.hypot(t.clientX - prev.x, t.clientY - prev.y) > 40) return;
+  if (!(e.target instanceof HTMLElement) || e.target.closest('button, input, select, textarea, a, summary, label')) return;
+  e.preventDefault();
+  e.target.click();
+}, { passive: false });
 // A private link carries the code after "#": fill it in, then drop it from the address bar and history.
 const pairHash = /^#pair=([0-9A-Za-z-]{16,24})$/.exec(location.hash);
 if (pairHash) { $('pairCode').value = pairHash[1]; history.replaceState(null, '', location.pathname + location.search); }
