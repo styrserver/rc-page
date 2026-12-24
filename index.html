@@ -404,7 +404,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.4.0';
+const PAGE_VERSION = '2.4.1';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -2095,7 +2095,11 @@ function fillPanel(modId) {
     if (field.type === 'note') { body.append(mk('div', { className: 'field-note', textContent: String(field.label || '') })); return; }
     if (field.type === 'stat') {
       const stat = statParts(field);
-      if (stat) body.append(statRow(...stat));
+      if (stat) {
+        const row = statRow(...stat);
+        if (typeof field.color === 'string') row.lastChild.style.color = field.color; // the value, not the label
+        body.append(row);
+      }
       return;
     }
     if (field.type === 'gauge') { body.append(gaugeRow(field)); return; }
