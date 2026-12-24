@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://bestiaryarena.com; font-src https://bestiaryarena.com; connect-src 'self' wss://supermod-remote-relay.supermodsremote.workers.dev; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://bestiaryarena.com; font-src https://bestiaryarena.com; connect-src 'self' wss://supermod-remote-relay.supermodsremote.workers.dev; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>SuperMods Remote</title>
 <link rel="icon" type="image/png" href="icon-32.png">
 <link rel="apple-touch-icon" href="icon-128.png">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#141414">
 <style>
   * { box-sizing: border-box; }
@@ -352,6 +353,23 @@
         <select id="setLang"><option value="auto">Automatic</option><option value="en">English</option><option value="pt">Português (Brasil)</option></select></div>
       <div class="check" id="setAwakeRow"><input id="setAwake" type="checkbox"><label for="setAwake">Keep the screen on</label></div>
     </section>
+    <section id="setAlerts">
+      <h2>Notifications</h2>
+      <div id="alertMsg" class="status dim"></div>
+      <div id="alertForm" class="hidden">
+        <div class="check"><input id="alertOn" type="checkbox"><label for="alertOn">Notify this phone</label></div>
+        <div id="alertEvents">
+          <div class="check"><input id="alertShiny" type="checkbox"><label for="alertShiny">Shiny drop</label></div>
+          <div class="check"><input id="alertStamina" type="checkbox"><label for="alertStamina">Stamina full</label></div>
+          <div class="check"><input id="alertBag" type="checkbox"><label for="alertBag">Creature or equipment bag full</label></div>
+          <div class="f-line"><label for="alertRaid">Raid started</label>
+            <select id="alertRaid"><option value="off">Off</option><option value="selected">Selected in Raid Hunter</option><option value="list">My own list</option></select></div>
+          <div id="alertRaids" class="hidden" style="max-height:300px;overflow:auto;margin:8px 0"></div>
+          <button type="button" id="alertTest">Send a test</button>
+        </div>
+        <p class="dim">The game must be open on the PC. Also works while this page is closed.</p>
+      </div>
+    </section>
     <section id="setPhone">
       <h2>This phone</h2>
       <div id="setLink" class="status dim"></div>
@@ -386,7 +404,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.3.4';
+const PAGE_VERSION = '2.4.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -521,6 +539,30 @@ const PT = {
   'Automatic': 'Automático',
   'Keep the screen on': 'Manter a tela ligada',
   'This phone': 'Este celular',
+  'Notifications': 'Notificações',
+  'Notify this phone': 'Notificar este celular',
+  'Shiny drop': 'Drop shiny',
+  'Stamina full': 'Stamina cheia',
+  'Creature or equipment bag full': 'Bolsa de criaturas ou equipamentos cheia',
+  'Raid started': 'Raid começou',
+  'Selected in Raid Hunter': 'Selecionadas no Raid Hunter',
+  'My own list': 'Minha própria lista',
+  'Send a test': 'Enviar um teste',
+  'The game must be open on the PC. Also works while this page is closed.': 'O jogo precisa estar aberto no PC. Também funciona com esta página fechada.',
+  'Connect to your PC to change notifications.': 'Conecte ao seu PC para mudar as notificações.',
+  'Update the extension on the PC to get notifications.': 'Atualize a extensão no PC para receber notificações.',
+  'On iPhone, add this page to the Home Screen, open it from there and pair again to get notifications.': 'No iPhone, adicione esta página à Tela de Início, abra por lá e pareie de novo para receber notificações.',
+  'This browser has no notifications.': 'Este navegador não tem notificações.',
+  'Notifications are blocked. Allow them for this page in the browser settings.': 'As notificações estão bloqueadas. Permita-as para esta página nas configurações do navegador.',
+  'Notifications are on.': 'As notificações estão ligadas.',
+  'Notifications are off.': 'As notificações estão desligadas.',
+  'Switching on...': 'Ligando...',
+  'Sending a test...': 'Enviando um teste...',
+  'Test sent. It should show up in a moment.': 'Teste enviado. Deve aparecer em instantes.',
+  'The test could not be sent. Try again later.': 'Não foi possível enviar o teste. Tente mais tarde.',
+  'Wait a few seconds before the next test.': 'Espere alguns segundos antes do próximo teste.',
+  'Could not switch notifications on. Try again.': 'Não foi possível ligar as notificações. Tente de novo.',
+  'Raid Hunter is not running on the PC, so raids are not reported.': 'O Raid Hunter não está ativo no PC, então as raids não são avisadas.',
   'There is no account: this phone is paired with your PC. Turn 2-step verification on or off on the PC, in Mod Settings, Remote.': 'Não existe conta: este celular está pareado com seu PC. Ligue ou desligue a verificação em duas etapas no PC, em Mod Settings, Remoto.',
   'Unpair this phone': 'Desparear este celular',
   'Log': 'Log',
@@ -2451,6 +2493,7 @@ async function linkConnect(link, ctrl) {
 function onLinkMessage(m, alive) {
   alive();
   if (m.t === 'ready') {
+    pcAlerts = null; // an older PC build never sends them
     plog('link: ready, clock difference ' + Math.round((m.now - Date.now()) / 1000) + ' s');
     clockSkew = m.now - Date.now();
     lastPresence = { id: 'link', at: m.now };
@@ -2462,14 +2505,147 @@ function onLinkMessage(m, alive) {
   } else if (!connected) { // nothing counts before the PC said ready
   } else if (m.t === 'beat') {
     lastPresence = { id: 'link', at: m.now };
+  } else if (m.t === 'alerts') {
+    onAlerts(m);
   } else if (m.t === 'state') {
     lastPresence = { id: 'link', at: nowMs() };
     currentState = m.state;
     renderState(m.state);
+    renderAlertRaids();
     showScreen('app');
     if (m.state.result && pending && m.state.result.nonce === pending.nonce) resolvePending(m.state.result);
   }
 }
+
+/* ---------- notifications ---------- */
+// The PC stores what to report and this browser's push address, and sends through the browser's push service, so
+// notifications arrive while the page is closed. sw.js shows them.
+let pcAlerts = null; // { key, on, alerts } as the PC last sent it; null: not connected, or an older PC build
+let alertBusy = false;
+const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const pushRegistration = () => navigator.serviceWorker.getRegistration('./');
+async function dropPush() {
+  if (!canPush) return;
+  const reg = await pushRegistration();
+  const sub = reg && await reg.pushManager.getSubscription();
+  if (sub) await sub.unsubscribe();
+}
+const sameKey = (sub, key) => !!sub.options.applicationServerKey && b64url(sub.options.applicationServerKey) === key;
+const pushData = (sub) => ({ endpoint: sub.endpoint, p256dh: b64url(sub.getKey('p256dh')), auth: b64url(sub.getKey('auth')) });
+async function makePush(key) {
+  await navigator.serviceWorker.register('sw.js', { scope: './' });
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && !sameKey(sub, key)) { await sub.unsubscribe(); sub = null; } // made for another PC
+  return pushData(sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(key) }));
+}
+
+function onAlerts(m) {
+  const first = !pcAlerts;
+  const a = m.alerts && typeof m.alerts === 'object' ? m.alerts : {};
+  pcAlerts = { key: String(m.key || ''), on: m.on === true, alerts: { ...a, raids: Array.isArray(a.raids) ? a.raids.map(String) : [] } };
+  renderAlerts();
+  if (m.test) {
+    const [text, cls] = { ok: ['Test sent. It should show up in a moment.', 'ok'], wait: ['Wait a few seconds before the next test.', 'warn'], off: ['Notifications are off.', 'warn'] }[m.test]
+      || ['The test could not be sent. Try again later.', 'bad'];
+    show($('alertMsg'), text, cls);
+  }
+  if (first && pcAlerts.on) refreshPush().catch((e) => plog('notifications: ' + e.name));
+}
+// The browser may have replaced or dropped the address since the last visit: tell the PC the current one.
+async function refreshPush() {
+  const key = pcAlerts.key;
+  const push = canPush && Notification.permission === 'granted' ? await makePush(key) : null;
+  if (pcAlerts && pcAlerts.key === key) linkSend({ t: 'alerts', push });
+}
+
+function renderAlerts() {
+  const ready = connected && !!pcAlerts;
+  $('alertForm').classList.toggle('hidden', !ready || !canPush);
+  if (!ready || !canPush) {
+    $('alertRaids').textContent = ''; // nothing from the PC stays on a locked screen
+    delete $('alertRaids').dataset.sig;
+    show($('alertMsg'), !canPush ? (isApple ? 'On iPhone, add this page to the Home Screen, open it from there and pair again to get notifications.' : 'This browser has no notifications.')
+      : connected ? 'Update the extension on the PC to get notifications.' : 'Connect to your PC to change notifications.', 'dim');
+    return;
+  }
+  const { on, alerts } = pcAlerts;
+  const noRaids = alerts.raid !== 'off' && currentState && currentState.coreActive === false;
+  if (!alertBusy) {
+    if (on && noRaids) show($('alertMsg'), 'Raid Hunter is not running on the PC, so raids are not reported.', 'warn');
+    else show($('alertMsg'), on ? 'Notifications are on.' : 'Notifications are off.', on ? 'ok' : 'dim');
+  }
+  $('alertOn').checked = on;
+  $('alertOn').disabled = alertBusy;
+  $('alertEvents').classList.toggle('hidden', !on);
+  $('alertShiny').checked = alerts.shiny === true;
+  $('alertStamina').checked = alerts.stamina === true;
+  $('alertBag').checked = alerts.bag === true;
+  $('alertRaid').value = ['selected', 'list'].includes(alerts.raid) ? alerts.raid : 'off';
+  renderAlertRaids();
+}
+function renderAlertRaids() {
+  if (!connected || !pcAlerts || !canPush) return;
+  const { alerts } = pcAlerts;
+  const box = $('alertRaids');
+  box.classList.toggle('hidden', alerts.raid !== 'list');
+  const names = catalogOf(currentState).map((r) => r.n);
+  const sig = JSON.stringify([names, [...alerts.raids].sort()]);
+  if (alerts.raid !== 'list' || box.dataset.sig === sig) return; // an unchanged list keeps its filter and scroll position
+  box.dataset.sig = sig;
+  const list = nameChecklist(names, alerts.raids);
+  box.replaceChildren(list);
+  box.get = list.get;
+}
+// Every change is sent at once, like the other settings on this screen.
+function sendAlerts(extra) {
+  if (!connected || !pcAlerts) return;
+  const raid = $('alertRaid').value;
+  const alerts = {
+    shiny: $('alertShiny').checked, stamina: $('alertStamina').checked, bag: $('alertBag').checked, raid,
+    raids: raid === 'list' && $('alertRaids').dataset.sig ? $('alertRaids').get() : pcAlerts.alerts.raids, lang: ptOn ? 'pt' : 'en'
+  };
+  pcAlerts.alerts = alerts;
+  if (raid === 'list' && $('alertRaids').dataset.sig) $('alertRaids').dataset.sig = JSON.stringify([catalogOf(currentState).map((r) => r.n), [...alerts.raids].sort()]);
+  try { linkSend({ t: 'alerts', alerts, ...extra }); } catch (e) { show($('alertMsg'), 'Connect to your PC to change notifications.', 'bad'); }
+}
+let alertSendTimer = null;
+$('alertEvents').addEventListener('change', (e) => {
+  if (e.target.type === 'search') return;
+  clearTimeout(alertSendTimer);
+  alertSendTimer = setTimeout(() => { sendAlerts(); renderAlerts(); }, 300); // "Select all" changes many boxes at once
+});
+$('alertOn').addEventListener('change', async () => {
+  const on = $('alertOn').checked;
+  if (!on) {
+    sendAlerts({ push: null });
+    dropPush().catch((e) => plog('notifications: ' + e.name));
+    return;
+  }
+  const allowed = Notification.requestPermission(); // first: Safari wants it straight from the tap
+  alertBusy = true;
+  $('alertOn').disabled = true;
+  show($('alertMsg'), 'Switching on...', 'dim');
+  let problem = '';
+  try {
+    if (await allowed !== 'granted') problem = 'Notifications are blocked. Allow them for this page in the browser settings.';
+    else {
+      const key = pcAlerts && pcAlerts.key;
+      const push = key && await makePush(key);
+      if (push && connected && pcAlerts && pcAlerts.key === key) sendAlerts({ push }); else problem = 'Could not switch notifications on. Try again.';
+    }
+  } catch (e) {
+    plog('notifications: ' + e.name + ' ' + e.message);
+    problem = 'Could not switch notifications on. Try again.';
+  }
+  alertBusy = false;
+  if (problem) { renderAlerts(); show($('alertMsg'), problem, 'bad'); }
+});
+$('alertTest').addEventListener('click', () => {
+  show($('alertMsg'), 'Sending a test...', 'dim');
+  try { linkSend({ t: 'alerts', test: true }); } catch (_) { renderAlerts(); }
+});
 
 // 2-step verification: the PC checks a passkey (fingerprint, face or phone passcode).
 // Opening the page or coming back to it asks once by itself; the button stays for browsers that want a tap first,
@@ -2577,7 +2753,7 @@ function showScreen(name) {
   $('stick').classList.toggle('hidden', !app);
   $('app').classList.toggle('hidden', !app);
   $('dock').classList.toggle('hidden', !app);
-  if (name === 'pair') $('setPhone').classList.add('hidden');
+  if (name === 'pair') { $('setPhone').classList.add('hidden'); $('setAlerts').classList.add('hidden'); }
   window.scrollTo(0, app ? tabScroll[activeTab] || 0 : 0);
 }
 // Settings lie over whichever screen is open and hold nothing from the PC, so they also work while locked.
@@ -2586,6 +2762,8 @@ function toggleSettings(open) {
   document.body.classList.toggle('settings-open', open);
   $('settings').classList.toggle('hidden', !open);
   $('setPhone').classList.toggle('hidden', screen === 'pair');
+  $('setAlerts').classList.toggle('hidden', screen === 'pair');
+  renderAlerts();
   $('logBox').textContent = logLines.join('\n');
   window.scrollTo(0, !open && screen === 'app' ? tabScroll[activeTab] || 0 : 0);
 }
@@ -2594,6 +2772,8 @@ function lock() {
   if (pending) resolvePending({ ok: false, msg: 'connection lost' });
   $('lockTitle').textContent = 'Your PC';
   $('unlockBox').classList.add('hidden');
+  pcAlerts = null;
+  renderAlerts();
   showScreen('lock');
 }
 // A hidden tab keeps no stream open (battery, data); coming back reconnects and reads the node once.
@@ -2612,6 +2792,7 @@ function unpair(msg) {
   pausedByHidden = false;
   try { linkSend({ t: 'forget' }); } catch (_) { /* offline: the PC's owner can remove this phone there */ }
   localStorage.removeItem(K_LINK);
+  dropPush().catch(() => {});
   idb('readwrite', (store) => store.delete('phone')).catch(() => {});
   if (pending) { clearTimeout(pending.timer); pending = null; setButtons(false); }
   currentState = null;
@@ -2695,7 +2876,7 @@ if (pairHash) { $('pairCode').value = pairHash[1]; history.replaceState(null, ''
 document.querySelectorAll('.settings-btn').forEach((b) => b.addEventListener('click', () => toggleSettings(true)));
 $('setClose').addEventListener('click', () => toggleSettings(false));
 $('setLang').value = prefs.lang;
-$('setLang').addEventListener('change', () => { prefs.lang = $('setLang').value; savePrefs(); applyLanguage(); });
+$('setLang').addEventListener('change', () => { prefs.lang = $('setLang').value; savePrefs(); applyLanguage(); if (pcAlerts && pcAlerts.on) sendAlerts(); });
 $('setAwake').checked = prefs.awake;
 $('setAwakeRow').classList.toggle('hidden', !navigator.wakeLock);
 $('setAwake').addEventListener('change', () => { prefs.awake = $('setAwake').checked; savePrefs(); keepAwake(); });

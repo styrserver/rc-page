@@ -5,10 +5,11 @@ import { createServer, request } from 'node:http';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
+import { webcrypto as wc } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 const [EXT, WRANGLER, CHROME, SHOTS] = process.argv.slice(2);
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PORT = 8931, RELAY = 8932, CDP = 8933;
+const PORT = 8931, RELAY = 8932, CDP = 8933, PUSH = 8934;
 const PAGE = `http://localhost:${PORT}`, PC = `http://127.0.0.1:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const put = (s, a, b) => { if (s.split(a).length !== 2) throw new Error('not found once: ' + a); return s.replace(a, () => b); };
@@ -20,6 +21,11 @@ const from = client.indexOf('window.SuperModRemote = '), linkAt = client.indexOf
 let engine = client.slice(from, client.indexOf('\n})();', linkAt) + 6);
 engine = engine.replace(/const LK_RELAY_URL = '[^']*';/, `const LK_RELAY_URL = 'ws://127.0.0.1:${RELAY}';`);
 engine = put(engine, `const LK_PAGE_ORIGIN = 'https://styrserver.github.io';`, `const LK_PAGE_ORIGIN = '${PAGE}';`);
+// The test's push service has no https, and nobody waits a minute.
+engine = put(engine, `new URL(endpoint).protocol !== 'https:' || `, '');
+engine = put(engine, 'const LK_ALERT_MS = 20 * 1000;', 'const LK_ALERT_MS = 200;');
+engine = put(engine, 'const LK_ALERT_SETTLE_MS = 60 * 1000;', 'const LK_ALERT_SETTLE_MS = 1500;');
+engine = put(engine, 'const LK_TEST_MS = 5 * 1000;', 'const LK_TEST_MS = 1000;');
 const ms = readFileSync(join(EXT, 'mods/Super_Mods/Mod_Settings.js'), 'utf8').replace(/\r\n/g, '\n');
 const cut = (a, b) => ms.slice(ms.indexOf(a), ms.indexOf(b, ms.indexOf(a)));
 const uiHtml = cut('<div id="remote-link-section"', '`;\n        rightColumn.appendChild(remoteContent)');
@@ -29,7 +35,12 @@ const pcHtml = `<!DOCTYPE html><meta charset="utf-8"><body style="background:#22
 window.applied = 0; window.logs = [];
 ['log', 'warn', 'error'].forEach((k) => { const real = console[k]; console[k] = (...a) => { logs.push(a.map((x) => x && x.message || String(x)).join(' ')); real(...a); }; });
 window.BARemoteMods = { demo: { title: 'Demo', signature: () => String(applied), getSchema: () => [], getConfig: () => ({ n: applied, big: '\\u00e9'.repeat(200000) }), apply: () => { applied++; return { ok: true, msg: 'applied' }; } } };
+let onBoard; window.player = {}; window.raids = { live: [{ n: 'Old Raid', x: Date.now() + 9e6 }], selected: ['Picked Raid'] };
+window.state = { player: { getSnapshot: () => ({ context: player }) }, board: { subscribe: (f) => { onBoard = f; } }, utils: { getMonster: () => ({ metadata: { name: 'Rat' } }) } };
+window.BAWait = { gameState: (f) => f() };
+window.battle = (seed, rewardScreen) => { onBoard({ context: { serverResults: { seed, rewardScreen } } }); onBoard({ context: { serverResults: { seed, rewardScreen } } }); };
 ${engine}
+SuperModRemote.setCore({ raids: () => raids, getState: () => ({ catalogJson: JSON.stringify([{ n: 'Own Raid', r: 'R' }, { n: 'Picked Raid', r: 'R' }]) }) });
 const W = ${JSON.stringify(words)}, t = (k) => { const v = W[k.split('.').pop()]; if (!v) throw new Error('missing ' + k); return v; };
 const tReplace = (k, r) => Object.entries(r).reduce((s, [a, b]) => s.replace('{' + a + '}', b), t(k));
 const settingsCheckboxRowHtml = (id, l) => '<div><label><input type="checkbox" id="' + id + '">' + l + '</label></div>';
@@ -39,15 +50,46 @@ ${uiJs}
 </script>`;
 let page = readFileSync(join(HERE, '../index.html'), 'utf8');
 page = page.replace(/const RELAY_URL = '[^']*';/, `const RELAY_URL = 'ws://127.0.0.1:${RELAY}';`).replace("connect-src 'self'", `connect-src 'self' ws://127.0.0.1:${RELAY}`);
+const sw = readFileSync(join(HERE, '../sw.js'), 'utf8');
 const server = createServer((req, res) => {
   const path = req.url.split('?')[0];
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   if (path === '/pc') res.end(pcHtml);
+  else if (path === '/rc-page/sw.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(sw); }
   else if (path.startsWith('/rc-page/')) res.end(page);
   else { res.statusCode = 404; res.end(); }
 }).listen(PORT);
 
-const relay = spawn(process.execPath, [WRANGLER, 'dev', '--port', String(RELAY), '--ip', '127.0.0.1', '--var', `EXTRA_ORIGINS:${PAGE},${PC}`],
+// Stands in for Google, Apple or Mozilla: opens each notification the way the phone's browser would (RFC 8291).
+const b64u = (b) => Buffer.from(b).toString('base64url');
+const phoneKeys = await wc.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+const phonePub = Buffer.from(await wc.subtle.exportKey('raw', phoneKeys.publicKey)), phoneAuth = Buffer.from(wc.getRandomValues(new Uint8Array(16)));
+const subscription = { endpoint: `http://127.0.0.1:${PUSH}/send/1`, p256dh: b64u(phonePub), auth: b64u(phoneAuth) };
+const hkdf = async (salt, ikm, info, n) => Buffer.from(await wc.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, await wc.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']), n * 8));
+async function openPush(body) {
+  const salt = body.subarray(0, 16), sender = body.subarray(21, 21 + body[20]), sealed = body.subarray(21 + body[20]);
+  const shared = Buffer.from(await wc.subtle.deriveBits({ name: 'ECDH', public: await wc.subtle.importKey('raw', sender, { name: 'ECDH', namedCurve: 'P-256' }, false, []) }, phoneKeys.privateKey, 256));
+  const secret = await hkdf(phoneAuth, shared, Buffer.concat([Buffer.from('WebPush: info\0'), phonePub, sender]), 32);
+  const key = await wc.subtle.importKey('raw', await hkdf(salt, secret, Buffer.from('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['decrypt']);
+  const plain = Buffer.from(await wc.subtle.decrypt({ name: 'AES-GCM', iv: await hkdf(salt, secret, Buffer.from('Content-Encoding: nonce\0'), 12) }, key, sealed));
+  if (plain.at(-1) !== 2) throw new Error('no end mark');
+  return JSON.parse(plain.subarray(0, -1));
+}
+async function vapidOk(header) {
+  const [, head, claims, sig, k] = /^vapid t=([\w-]+)\.([\w-]+)\.([\w-]+), k=([\w-]+)$/.exec(header);
+  const key = await wc.subtle.importKey('raw', Buffer.from(k, 'base64url'), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  const c = JSON.parse(Buffer.from(claims, 'base64url'));
+  return c.aud === `http://127.0.0.1:${PUSH}` && c.exp * 1000 > Date.now() && c.exp * 1000 < Date.now() + 864e5 && /^https:/.test(c.sub)
+    && wc.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, Buffer.from(sig, 'base64url'), Buffer.from(head + '.' + claims));
+}
+const pushed = []; let pushAnswer = 201;
+const pushServer = createServer(async (req, res) => {
+  const parts = []; for await (const part of req) parts.push(part);
+  try { pushed.push({ ...await openPush(Buffer.concat(parts)), signed: await vapidOk(req.headers.authorization), coding: req.headers['content-encoding'], ttl: req.headers.ttl }); } catch (e) { pushed.push({ broken: e.message }); }
+  res.statusCode = pushAnswer; res.end();
+}).listen(PUSH);
+
+const relay = spawn(process.execPath, [WRANGLER, 'dev', '--port', String(RELAY), '--ip', '127.0.0.1', '--var', `EXTRA_ORIGINS:${PAGE},${PC}`, '--var', `TEST_PUSH_HOST:127.0.0.1:${PUSH}`],
   { cwd: HERE, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' } });
 let relayLog = '';
 relay.stdout.on('data', (d) => { relayLog += d; }); relay.stderr.on('data', (d) => { relayLog += d; });
@@ -63,7 +105,7 @@ async function tab(url, context) {
   await call('Page.enable'); await call('Runtime.enable');
   await call('Emulation.setFocusEmulationEnabled', { enabled: true });
   const self = {
-    call, close: () => cdp('Target.closeTarget', { targetId }),
+    call, context, close: () => cdp('Target.closeTarget', { targetId }),
     js: async (expression) => { const r = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; },
     go: async (u) => { await call('Page.navigate', { url: u }); await until('load ' + u, () => self.js('document.readyState === "complete"')); },
     shot: async (name) => { if (SHOTS) writeFileSync(join(SHOTS, name + '.png'), Buffer.from((await call('Page.captureScreenshot', { format: 'png' })).data, 'base64')); }
@@ -101,6 +143,13 @@ try {
   });
   const codes = await Promise.all([upgrade(PAGE), upgrade('https://evil.example'), upgrade('')]);
   check('relay: own origin in, foreign or missing origin out', codes.join() === '101,403,403', codes.join());
+
+  const relayPush = async (data, origin = PAGE) => (await fetch(`http://127.0.0.1:${RELAY}/v1/push`, { method: 'POST', headers: origin ? { Origin: origin } : {}, body: JSON.stringify(data) })).status;
+  const sample = { auth: 'vapid t=a.b.c, k=d', body: 'AAAA' };
+  const refused = [await relayPush({ ...sample, endpoint: subscription.endpoint }, 'https://evil.example'), await relayPush({ ...sample, endpoint: subscription.endpoint }, '')];
+  for (const endpoint of ['https://example.com/x', 'http://fcm.googleapis.com/x', 'https://fcm.googleapis.com.evil.example/x', 'https://fcm.googleapis.com:8443/x', 'https://u:p@fcm.googleapis.com/x', 'http://169.254.169.254/', 'nonsense']) refused.push(await relayPush({ ...sample, endpoint }));
+  refused.push(await relayPush({ ...sample, auth: 'Bearer x', endpoint: subscription.endpoint }));
+  check('relay: notifications only from our pages and only to push services', refused.join() === '403,403,' + Array(8).fill(400).join() && !pushed.length, refused.join());
 
   const pc = await tab(PC + '/pc'), a = await phoneTab(), b = await phoneTab();
   check('page: pairing shown', await a.js(`!$('pairBox').classList.contains('hidden') && $('app').classList.contains('hidden')`));
@@ -156,6 +205,69 @@ try {
     return JSON.stringify([document.querySelectorAll('#raidList .raid:not(.hidden)').length, $('search').value, activeTab, box.top > 0 && box.bottom < innerHeight]);
   })()`);
   check('opening a live raid keeps the whole raid list', raids === '[30,"","raid",true]', raids);
+
+  // Notifications. The headless browser has no push service, so its address is replaced by the test's.
+  await cdp('Browser.grantPermissions', { origin: PAGE, permissions: ['notifications'], browserContextId: a.context });
+  await a.js(`makePush = async () => (${JSON.stringify(subscription)}); toggleSettings(true)`);
+  const got = async (e, limit = 4000) => { const hit = await until(e, () => pushed.find((p) => p.e === e || p.broken), limit); pushed.length = 0; return hit; };
+  check('notifications: off at first', await a.js(`!!pcAlerts && !$('alertOn').checked && $('alertEvents').offsetHeight === 0`), await a.js(`$('alertMsg').textContent`));
+  await pc.js(`battle('s0', { monsterDrop: { gameId: 1, shiny: true } })`);
+  await a.js(`$('alertOn').click()`);
+  check('notifications: switched on', await until('on', () => a.js(`pcAlerts.on && $('alertEvents').offsetHeight > 0 && !$('alertOn').disabled`)), await a.js(`$('alertMsg').textContent`));
+  await a.js(`$('alertTest').click()`);
+  const test = await got('test');
+  check('test notification arrives, encrypted and signed', test && test.signed === true && test.coding === 'aes128gcm' && Number(test.ttl) > 0 && test.lang === 'en', JSON.stringify(test));
+  check('phone hears that the test was sent', await until('sent', () => a.js(`/Test sent/.test($('alertMsg').textContent)`)));
+  await pc.js(`battle('s1', { monsterDrop: { gameId: 1, shiny: true }, monsterContainerIsFull: true }); player.staminaWillBeFullAt = Date.now() + 500; raids.live.push({ n: 'Quiet Raid', x: Date.now() + 9e6 })`);
+  await sleep(1500);
+  check('nothing is sent for events that are off', !pushed.length, JSON.stringify(pushed));
+  await a.js(`['alertShiny', 'alertStamina', 'alertBag'].forEach((id) => $(id).click()); $('alertRaid').value = 'selected'; $('alertRaid').dispatchEvent(new Event('change', { bubbles: true }))`);
+  await until('saved', () => pc.js(`(() => { const p = JSON.parse(localStorage.superModLink).phones[0].alerts; return p && p.shiny && p.bag && p.stamina && p.raid === 'selected'; })()`));
+  await pc.js(`battle('s2', { monsterDrop: { gameId: 1, shiny: false } }); battle('s3', { monsterDrop: { gameId: 1, shiny: true } })`);
+  await sleep(800);
+  check('shiny drop: one notification with the name', pushed.length === 1 && pushed[0].e === 'shiny' && pushed[0].n === 'Rat', JSON.stringify(pushed)); pushed.length = 0;
+  await pc.js(`raids.live.push({ n: 'Other Raid', x: Date.now() + 9e6 }, { n: 'Picked Raid', x: Date.now() + 9e6 })`);
+  await sleep(1000);
+  check('raid: only the selected one, once', pushed.length === 1 && pushed[0].e === 'raid' && pushed[0].n === 'Picked Raid', JSON.stringify(pushed)); pushed.length = 0;
+  await a.js(`$('alertRaid').value = 'list'; $('alertRaid').dispatchEvent(new Event('change', { bubbles: true }))`);
+  await until('list', () => a.js(`!!document.querySelector('#alertRaids [data-id="Own Raid"]')`));
+  await a.js(`document.querySelector('#alertRaids [data-id="Own Raid"]').click()`);
+  await until('list saved', () => pc.js(`JSON.parse(localStorage.superModLink).phones[0].alerts.raids.join() === 'Own Raid'`));
+  await a.shot('phone-notifications');
+  await pc.js(`raids.live = raids.live.filter((r) => r.n !== 'Picked Raid')`);
+  await sleep(500);
+  await pc.js(`raids.live.push({ n: 'Picked Raid', x: Date.now() + 9e6 }, { n: 'Own Raid', x: Date.now() + 9e6 })`);
+  await sleep(1000);
+  check('raid: own list', pushed.length === 1 && pushed[0].n === 'Own Raid', JSON.stringify(pushed)); pushed.length = 0;
+  await pc.js(`player.staminaWillBeFullAt = Date.now() + 60000`); await sleep(500);
+  await pc.js(`player.staminaWillBeFullAt = Date.now() - 1000`); await sleep(700);
+  check('stamina filled by a potion: no notification', !pushed.length, JSON.stringify(pushed));
+  await pc.js(`player.staminaWillBeFullAt = Date.now() + 600`);
+  check('stamina full: notification', (await got('stamina'))?.e === 'stamina');
+  await pc.js(`for (let i = 0; i < 4; i++) battle('b' + i, { equipContainerIsFull: i % 2 === 0 })`);
+  await sleep(800);
+  check('bag full: once, even when it keeps filling up', pushed.length === 1 && pushed[0].e === 'bag-equipment', JSON.stringify(pushed)); pushed.length = 0;
+  await a.js(`linkSend({ t: 'alerts', push: { endpoint: 'x', p256dh: 'AA', auth: 'AA' } })`);
+  check('a damaged push address is refused', await until('dropped', () => a.js('!connected'))
+    && await pc.js(`JSON.parse(localStorage.superModLink).phones[0].push.endpoint`) === subscription.endpoint);
+  check('locked: raid list gone from the settings', await a.js(`$('alertRaids').children.length === 0 && $('alertForm').offsetHeight === 0`));
+  await online(a);
+  pushAnswer = 410;
+  await pc.js(`battle('s4', { monsterDrop: { gameId: 1, shiny: true } })`);
+  check('an address the browser gave up is forgotten', await until('forgotten', () => pc.js(`JSON.parse(localStorage.superModLink).phones[0].push === null`)));
+  pushAnswer = 201; pushed.length = 0;
+  check('no push address or key in the PC log', !(await pc.js('logs')).join().includes('/send/1'));
+
+  check('service worker registers under the page rules', await a.js(`navigator.serviceWorker.register('sw.js', { scope: './' }).then(() => navigator.serviceWorker.ready).then((r) => !!r.active)`));
+  // Headless Chrome delivers no push events, so the worker's own handlers are called here.
+  const handlers = {}, shown = [], opened = [];
+  new Function('self', sw)({ addEventListener: (k, f) => { handlers[k] = f; }, registration: { showNotification: async (title, o) => shown.push(title + '|' + o.body) },
+    clients: { matchAll: async () => [], openWindow: async (u) => opened.push(u) } });
+  for (const text of ['{"e":"shiny","n":"Rat $&","lang":"en"}', '{"e":"stamina","lang":"pt"}', '{"e":"constructor"}', 'not json', 'null']) handlers.push({ data: { json: () => JSON.parse(text) }, waitUntil() {} });
+  handlers.notificationclick({ notification: { close() {} }, waitUntil() {} });
+  await sleep(50);
+  check('service worker shows a text for every push and opens the page', shown[0] === 'Shiny drop!|Rat $&' && /^Stamina cheia/.test(shown[1]) && shown.length === 5 && shown.slice(2).every((t) => /^SuperMods Remote/.test(t)) && opened.length === 1, shown.join(' / '));
+  await a.js('toggleSettings(false)');
 
   await a.go(PAGE + '/rc-page/');
   check('reload within 15 minutes: no new prompt', await online(a) && await a.js(`$('unlockBox').classList.contains('hidden')`));
@@ -227,7 +339,7 @@ try {
 } finally {
   if (failures) console.log(relayLog.slice(-1500));
   try { await cdp('Browser.close'); } catch (_) { chrome.kill(); }
-  relay.kill(); server.close();
+  relay.kill(); server.close(); pushServer.close();
   console.log(failures ? failures + ' FAILED' : 'All link cases pass');
   process.exit(failures ? 1 : 0);
 }

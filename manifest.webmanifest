@@ -1,0 +1,17 @@
+{
+  "name": "SuperMods Remote",
+  "short_name": "SuperMods",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#141414",
+  "theme_color": "#141414",
+  "icons": [
+    {
+      "src": "icon-128.png",
+      "sizes": "128x128",
+      "type": "image/png"
+    }
+  ]
+}
