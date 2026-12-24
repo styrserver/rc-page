@@ -297,6 +297,7 @@
 
   <div id="app" class="hidden">
     <div id="tab-home">
+    <section id="runBox" class="hidden"><h2>Running now</h2><div id="runState" class="status ok"></div></section>
     <section>
       <h2>Raid Hunter</h2>
       <div id="stateBox" class="status dim">No data yet. The PC must have the game open.</div>
@@ -404,7 +405,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.4.2';
+const PAGE_VERSION = '2.4.3';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -493,6 +494,7 @@ const PT = {
   'Turn automation off': 'Desligar automação',
   'Refresh': 'Atualizar',
   'Live raids': 'Raids ao vivo',
+  'Running now': 'Em execução',
   'No raids live right now': 'Nenhuma raid ao vivo agora',
   'Mods': 'Mods',
   'Setup method': 'Método de configuração',
@@ -859,6 +861,13 @@ function ageText(s) {
   return s.updatedAt ? 'PC last reported ' + agoText(s.updatedAt) + ' ago' : '';
 }
 
+// The mod playing the board right now. Raids are left to the Raid Hunter box; an older extension sends no `running`.
+function renderRunning(s) {
+  const run = s && !s.raiding && s.running && typeof s.running.mod === 'string' ? s.running : null;
+  $('runBox').classList.toggle('hidden', !run);
+  if (run) show($('runState'), run.mod + (run.map ? '\nMap: ' + run.map : ''), 'ok');
+}
+
 // Raid Hunter's state on the Home tab: headline, floor and setup, last sign of life.
 function renderStateBox(s) {
   const box = $('stateBox');
@@ -874,6 +883,7 @@ function renderStateBox(s) {
 function renderState(s) {
   renderConfigs(s);
   renderAutoBtn(s);
+  renderRunning(s);
   if (!s) { show($('stateBox'), 'No data yet. The PC must have the game open.', 'dim'); renderLive(null); return; }
   renderStateBox(s);
   const sig = formSig(s);
