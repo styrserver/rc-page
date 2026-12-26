@@ -407,7 +407,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.4.6';
+const PAGE_VERSION = '2.4.7';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -603,6 +603,10 @@ const PT = {
   'Squeeze': 'Espremer',
   'Disenchant': 'Desencantar',
   'Autosell': 'Autovenda',
+  'Sold this session': 'Vendidas nesta sessão',
+  'Devoured this session': 'Devoradas nesta sessão',
+  'Squeezed this session': 'Espremidas nesta sessão',
+  'Disenchanted this session': 'Desencantados nesta sessão',
   'Autoplant': 'Autoplanta',
   'Autosqueeze': 'Autoespremer',
   'Autodust': 'Autodust',
@@ -753,6 +757,8 @@ const PT = {
 const PT_RULES = [
   [/^(.+): (On|Off)$/, '$1: $2'],
   [/^Battles (\d.*)$/, 'Batalhas $1'],
+  [/^(\d+) \(([\d.,]+) gold\)$/, '$1 ($2 de ouro)'],
+  [/^(\d+) \(([\d.,]+) dust\)$/, '$1 ($2 de poeira)'],
   [/^Floor (\d+)$/, 'Andar $1'],
   [/^(.+) \((\d[\d.,]*)\)$/, '$1 ($2)'],
   [/^(\d+) of (\d+) selected \(max (\d+)\)$/, '$1 de $2 selecionados (máx. $3)'],
@@ -2054,7 +2060,16 @@ function buildField(modId, field, config) {
   return box;
 }
 
-const modSignature = (mod) => JSON.stringify([mod.schema, mod.config]);
+// 'stat' rows with `live` (an id) are running totals: they are left out here and redrawn in place by refreshLiveStats().
+const modSignature = (mod) => JSON.stringify([(mod.schema || []).map((f) => (f && f.live ? { live: f.live, tab: f.tab } : f)), mod.config]);
+function refreshLiveStats(modId) {
+  const rows = [...modPanel(modId).querySelectorAll('.stat-row[data-live]')];
+  (modConfigs[modId].schema || []).forEach((field) => {
+    const row = field && field.live && rows.find((r) => r.dataset.live === field.live);
+    const stat = row && statParts(field);
+    if (stat) row.lastChild.textContent = stat[1];
+  });
+}
 // A mod tab with no editable field is a stats page.
 function isReadOnlyMod(mod) {
   return !(mod.schema || []).some((f) => f && typeof f.key === 'string' && f.type !== 'json');
@@ -2121,6 +2136,7 @@ function fillPanel(modId) {
       const stat = statParts(field);
       if (stat) {
         const row = statRow(...stat);
+        if (typeof field.live === 'string') row.dataset.live = field.live;
         if (typeof field.color === 'string') row.lastChild.style.color = field.color; // the value, not the label
         body.append(row);
       }
@@ -2327,6 +2343,7 @@ function renderConfigs(s) {
   document.querySelectorAll('#tab-mods .mod-panel').forEach((p) => { if (!ids.includes(p.dataset.mod)) p.remove(); });
   ids.forEach((id) => {
     if (!modPanel(id)) createPanel(id);
+    refreshLiveStats(id);
     if (modDirty[id] && modSignature(parsed[id]) !== modSig[id]) {
       if (!(pending && pending.meta && pending.meta.mod === id)) { // while our own Apply is on its way, the change is ours
         show(modPanel(id).querySelector('[data-role="msg"]'), 'These settings changed on the PC. "Undo changes" loads them; your edits stay until then.', 'warn');
