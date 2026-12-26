@@ -187,6 +187,7 @@
   .slot[data-rarity="3"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-3.741f15cb.png) 6/6px/0; }
   .slot[data-rarity="4"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-4.75387964.png) 6/6px/0; }
   .slot[data-rarity="5"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-5.8547a201.png) 6/6px/0; }
+  .slot[data-rarity="foil"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-foil.593dd06e.png) 6/6px/0; }
   .slot-count, .slot-rate { position: absolute; z-index: 2; line-height: 1; color: var(--bright); text-shadow: 1px 0 #000, -1px 0 #000, 0 1px #000, 0 -1px #000, 1px 1px #000; }
   .slot-count { left: 2px; bottom: 1px; font-size: 16px; }
   .slot-rate { right: 1px; top: -6px; font-size: 14px; color: #c9e08a; }
@@ -197,6 +198,7 @@
   .r3 { color: rgb(32, 160, 255); }
   .r4 { color: rgb(255, 104, 255); }
   .r5 { color: rgb(240, 240, 0); }
+  .rfoil { width: fit-content; background: linear-gradient(90deg, #c6a1ff, #7fd8ff, #a8ffb0, #fff59a, #ff9ed8); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
   /* Mod tabs, laid out like the mods' own windows: label and control on one line, tabs, Keep / Sell columns */
   input[type=number] { font: inherit; padding: 4px 6px; background: var(--field); color: var(--bright); border: 0; border-radius: 0; box-shadow: inset 0 0 0 1px #0c0c0c; }
   .f-line { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
@@ -405,7 +407,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.4.4';
+const PAGE_VERSION = '2.4.5';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -1667,12 +1669,13 @@ function fieldNumMap(field, value) {
   return wrap;
 }
 
-/* loot tiles: field { type: 'slots', label, items: [{ name, count, rarity, rate, art, stat?, shiny?, sealed?, parts? | tier? }] }
+/* loot tiles: field { type: 'slots', label, items: [{ name, count, rarity, rate, art, stat?, foil?, shiny?, sealed?, parts? | tier? }] }
    art: { id, size? } item sprite sheet | { card: 'outfit'|'mount', id } Codex art | { src } path on the game's site. */
 const GAME = 'https://bestiaryarena.com';
 const NO_ART = GAME + '/assets/icons/bag.png'; // a drop without a picture of its own
 const gamePath = (path) => (typeof path === 'string' && /^\/(assets|_next)\/[\w./-]+$/.test(path) ? GAME + path : NO_ART);
 const rarityOf = (v) => (Number.isInteger(v) && v >= 1 && v <= 5 ? v : 0);
+const frameOf = (item) => (item.foil === true ? 'foil' : rarityOf(item.rarity));
 const exactNum = (v) => (Number(v) || 0).toLocaleString('en-US');
 function shortNum(v) {
   const n = Number(v) || 0;
@@ -1726,8 +1729,8 @@ function fieldSlots(modId, field) {
   const info = mk('div', { className: 'slot-info hidden' });
   const showInfo = (item, slot) => {
     info.textContent = '';
-    info.append(mk('div', { className: 'r' + rarityOf(item.rarity), textContent: String(item.name) + ': ' + exactNum(item.count) + (item.rate ? ' (in ' + item.rate + ' of battles)' : '') }));
-    if (item.tier) info.append(mk('div', { textContent: String(item.tier) }));
+    info.append(mk('div', { className: 'r' + frameOf(item), textContent: String(item.name) + ': ' + exactNum(item.count) + (item.rate ? ' (in ' + item.rate + ' of battles)' : '') }));
+    if (item.tier) info.append(mk('div', { textContent: String(item.tier) + (item.foil === true ? ' (foil)' : '') }));
     (Array.isArray(item.parts) ? item.parts : []).forEach((p) =>
       info.append(statRow(String(p.name), exactNum(p.count) + (p.rate ? ' (' + p.rate + ')' : ''), 'r' + rarityOf(p.rarity))));
     info.classList.remove('hidden');
@@ -1743,7 +1746,7 @@ function fieldSlots(modId, field) {
     const slot = mk('button', { type: 'button', className: 'slot', title: String(item.name) }, art,
       mk('span', { className: 'slot-count', textContent: shortNum(item.count) }),
       item.rate ? mk('span', { className: 'slot-rate' + (item.sealed ? ' left' : ''), textContent: String(item.rate) }) : null);
-    slot.dataset.rarity = String(rarityOf(item.rarity));
+    slot.dataset.rarity = String(frameOf(item));
     slot.setAttribute('aria-label', item.name + ', ' + exactNum(item.count));
     slot.setAttribute('aria-pressed', 'false');
     slot.addEventListener('click', () => {
