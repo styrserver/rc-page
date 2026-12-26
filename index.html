@@ -407,7 +407,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.4.5';
+const PAGE_VERSION = '2.4.6';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -667,6 +667,17 @@ const PT = {
   'Battles': 'Batalhas',
   'Wins / losses': 'Vitórias / derrotas',
   'Play time': 'Tempo de jogo',
+  'Battle time': 'Tempo de batalha',
+  'Idle time': 'Tempo ocioso',
+  'Gold from loot': 'Ouro do loot',
+  'Gold from creatures': 'Ouro das criaturas',
+  'Gold from Dragon Plant': 'Ouro da Planta Dragão',
+  'Gold with idle time': 'Ouro com tempo ocioso',
+  'Dust from loot': 'Poeira do loot',
+  'Dust from disenchants': 'Poeira de desencantos',
+  'Dust from squeezes': 'Poeira de criaturas espremidas',
+  'Stamina per hour': 'Stamina por hora',
+  'Gold per stamina': 'Ouro por stamina',
   'Gold': 'Ouro',
   'Experience': 'Experiência',
   'Runes': 'Runas',
@@ -741,7 +752,7 @@ const PT = {
 // Texts with something in the middle; what is captured is translated too.
 const PT_RULES = [
   [/^(.+): (On|Off)$/, '$1: $2'],
-  [/^Battles ([\d.,]+)$/, 'Batalhas $1'],
+  [/^Battles (\d.*)$/, 'Batalhas $1'],
   [/^Floor (\d+)$/, 'Andar $1'],
   [/^(.+) \((\d[\d.,]*)\)$/, '$1 ($2)'],
   [/^(\d+) of (\d+) selected \(max (\d+)\)$/, '$1 de $2 selecionados (máx. $3)'],
