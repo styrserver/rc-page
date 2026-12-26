@@ -187,6 +187,8 @@
   .slot[data-rarity="3"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-3.741f15cb.png) 6/6px/0; }
   .slot[data-rarity="4"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-4.75387964.png) 6/6px/0; }
   .slot[data-rarity="5"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-5.8547a201.png) 6/6px/0; }
+  .slot[data-rarity="shiny"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-shiny.563f2e73.png) 6/6px/0; }
+  .slot[data-rarity="awaken"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-awaken.15580f09.png) 6/6px/0; }
   .slot[data-rarity="foil"] .slot-art::after { border: 6px solid transparent; border-image: url(https://bestiaryarena.com/_next/static/media/rarity-foil.593dd06e.png) 6/6px/0; }
   .slot-count, .slot-rate { position: absolute; z-index: 2; line-height: 1; color: var(--bright); text-shadow: 1px 0 #000, -1px 0 #000, 0 1px #000, 0 -1px #000, 1px 1px #000; }
   .slot-count { left: 2px; bottom: 1px; font-size: 16px; }
@@ -414,7 +416,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.5.1';
+const PAGE_VERSION = '2.5.2';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -667,6 +669,22 @@ const PT = {
   'dropped / expected': 'obtido / esperado',
   'Average genes': 'Média de genes',
   'Loot luck': 'Sorte no loot',
+  'No data yet': 'Sem dados',
+  'Battles left': 'Batalhas restantes',
+  'Cursed': 'Maldição',
+  'Blessed': 'Bênção',
+  'A bit unlucky': 'Leve azar',
+  'A bit lucky': 'Leve sorte',
+  'Unluckiest 1 in 50': 'Só 1 em 50 tem esse azar',
+  'Unluckiest 1 in 10': 'Só 1 em 10 tem esse azar',
+  'Unluckiest 1 in 4': 'Só 1 em 4 tem esse azar',
+  'Luckiest 1 in 4': 'Só 1 em 4 tem essa sorte',
+  'Luckiest 1 in 10': 'Só 1 em 10 tem essa sorte',
+  'Luckiest 1 in 50': 'Só 1 em 50 tem essa sorte',
+  'Event tokens': 'Tokens de evento',
+  'Items': 'Itens',
+  'Cards': 'Cartas',
+  'Autoplant and Autocollect need the Dragon Plant.': 'Autoplant e autocoleta precisam da Planta Dragão.',
   'Too few wins yet': 'Poucas vitórias',
   'Very unlucky': 'Muito azar',
   'Unlucky': 'Azar',
@@ -789,7 +807,7 @@ const PT_RULES = [
   [/^(\d+) \(([\d.,]+) gold\)$/, '$1 ($2 de ouro)'],
   [/^(\d+) \(([\d.,]+) dust\)$/, '$1 ($2 de poeira)'],
   [/^Floor (\d+)$/, 'Andar $1'],
-  [/^(.+) \((\d[\d.,]*)\)$/, '$1 ($2)'],
+  [/^(.+) \((\d[\d.,]*k{0,2})\)$/, '$1 ($2)'],
   [/^(\d+) of (\d+) selected \(max (\d+)\)$/, '$1 de $2 selecionados (máx. $3)'],
   [/^(\d+) of (\d+) selected$/, '$1 de $2 selecionados'],
   [/^Limit is (\d+) selected; the rest were left off\.$/, 'O limite é $1; os demais ficaram desmarcados.'],
@@ -1811,7 +1829,7 @@ function fieldNumMap(field, value) {
   return wrap;
 }
 
-/* loot tiles: field { type: 'slots', label, items: [{ name, count, rarity, rate, art, stat?, foil?, shiny?, sealed?, parts? | tier? }] }
+/* loot tiles: field { type: 'slots', label, items: [{ name, count, rarity, rate, rateColor?, art, stat?, foil?, shiny?, sealed?, parts? | tier? }] }
    art: { id, size? } item sprite sheet | { card: 'outfit'|'mount', id } Codex art | { src } path on the game's site. */
 const GAME = 'https://bestiaryarena.com';
 const NO_ART = GAME + '/assets/icons/bag.png'; // a drop without a picture of its own
@@ -1888,6 +1906,7 @@ function fieldSlots(modId, field) {
     const slot = mk('button', { type: 'button', className: 'slot', title: String(item.name) }, art,
       mk('span', { className: 'slot-count', textContent: shortNum(item.count) }),
       item.rate ? mk('span', { className: 'slot-rate' + (item.sealed ? ' left' : ''), textContent: String(item.rate) }) : null);
+    if (item.rate && typeof item.rateColor === 'string') slot.lastElementChild.style.color = item.rateColor;
     slot.dataset.rarity = String(frameOf(item));
     slot.setAttribute('aria-label', item.name + ', ' + exactNum(item.count));
     slot.setAttribute('aria-pressed', 'false');
@@ -2053,7 +2072,7 @@ function fieldQueue(field, value) {
     if (item.shiny) art.append(mk('img', { className: 'slot-mark', alt: '', src: gamePath('/assets/icons/shiny-star.png'), style: 'right:1px;bottom:1px;width:12px' }));
     const place = mk('span', { className: 'slot-rate left' });
     const tile = mk('button', { type: 'button', className: 'slot', title: String(item.name) }, art, mk('span', { className: 'slot-count', textContent: String(item.level) }), place);
-    tile.dataset.rarity = String(rarityOf(item.rarity));
+    tile.dataset.rarity = item.rarity === 'shiny' || item.rarity === 'awaken' ? item.rarity : String(rarityOf(item.rarity));
     tile.addEventListener('click', () => {
       const queued = queue.includes(id);
       if (!queued && Number.isFinite(field.max) && queue.length >= field.max) { note.textContent = 'The queue is full (' + field.max + ').'; return; }
