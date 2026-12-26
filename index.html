@@ -321,6 +321,7 @@
     <div id="tab-raid">
     <section>
       <h2>Raid Hunter</h2>
+      <div id="raidMsg" class="status hidden"></div>
       <label for="setupMethod">Setup method</label>
       <select id="setupMethod"></select>
       <div class="check"><input id="autoRefillStamina" type="checkbox"><label for="autoRefillStamina">Auto-refill Stamina</label></div>
@@ -413,13 +414,13 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.5.0';
+const PAGE_VERSION = '2.5.1';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
 let currentState = null;
 let pending = null; // { nonce, timer }
-// False until the PC answered a getState on this connection: the page never writes settings it has not just read.
+// False until the PC sent its state on this connection: the page never writes settings it has not just read.
 let synced = false;
 let formDirty = false;
 let lastFormSig = '';
@@ -755,7 +756,7 @@ const PT = {
   'Waiting for the PC settings. Press Refresh.': 'Aguardando as configurações do PC. Toque em Atualizar.',
   'Config too large to send': 'Configuração grande demais para enviar',
   'Cancelled, nothing was sent.': 'Cancelado, nada foi enviado.',
-  'These settings changed on the PC. "Undo changes" loads them; your edits stay until then.': 'Estas configurações mudaram no PC. "Desfazer" carrega as novas; suas edições ficam até lá.',
+  'These settings changed on the PC. Apply sends only your edits; "Undo changes" drops them.': 'Estas configurações mudaram no PC. "Aplicar" envia só as suas edições; "Desfazer" as descarta.',
   'Press Allow on the PC.': 'Clique em Permitir no PC.',
   'Looking for the PC...': 'Procurando o PC...',
   'Pairing failed': 'Falha ao parear',
@@ -936,8 +937,8 @@ function renderState(s) {
   const sig = formSig(s);
   if (!formDirty) {
     if (sig !== lastFormSig) fillForm(s);
-  } else if (catalogSig(s) !== lastCatalogSig) {
-    refreshRaidListKeepingEdits(s);
+  } else if (sig !== lastFormSig) {
+    refreshRaidFormKeepingEdits(s);
   }
   renderLive(s);
 }
@@ -987,9 +988,7 @@ function renderLive(s) {
   if (raidShow === 'live') applyFilter();
 }
 
-let lastCatalogSig = '';
 const formSig = (s) => (s.catalogJson || '') + '|' + (s.settingsJson || '') + '|' + (s.setupOptionsJson || '');
-const catalogSig = (s) => (s.catalogJson || '') + '|' + (s.setupOptionsJson || '');
 
 function snapshotRows() {
   const snap = {};
@@ -1003,6 +1002,7 @@ function snapshotRows() {
   return snap;
 }
 function restoreRows(snap) {
+  const set = (select, value, fallback) => { select.value = value; if (select.selectedIndex < 0) select.value = fallback; }; // the PC may have deleted that setup
   document.querySelectorAll('#raidList .raid').forEach((row) => {
     const v = snap[row.dataset.raid];
     if (!v) return;
@@ -1010,18 +1010,44 @@ function restoreRows(snap) {
     row.querySelector('.js-prio').value = v.prio; styleSelect(row.querySelector('.js-prio'));
     row.querySelector('.js-floor').value = v.floor;
     row.querySelector('.js-stam').value = v.stam;
-    row.querySelector('.js-setup').value = v.setup;
+    set(row.querySelector('.js-setup'), v.setup, 'default');
     row.dispatchEvent(new Event('input')); // refresh the "Custom" tag
   });
+  applyFilter();
 }
-// A raid started or ended on the PC while you have unsaved edits: update the list, keep what you typed.
-function refreshRaidListKeepingEdits(s) {
-  const snap = snapshotRows();
-  const st = settingsOf(s);
-  const setups = setupOptionsOf(s);
-  fillOptions($('setupMethod'), setups, $('setupMethod').value);
-  buildRaidList(st, catalogOf(s), setups);
-  restoreRows(snap);
+const RAID_CHECKS = ['autoRefillStamina', 'fasterAutoplay', 'enableDragonPlant'];
+function raidForm() {
+  return { setupMethod: $('setupMethod').value, ...Object.fromEntries(RAID_CHECKS.map((id) => [id, $(id).checked])), rows: snapshotRows() };
+}
+const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// base: what the form was filled with, mine: what it holds now, theirs: what the PC has now. Entry by entry, an edit
+// wins and everything else follows the PC.
+function mergeEdits(base, mine, theirs) {
+  const out = {};
+  new Set([...Object.keys(theirs), ...Object.keys(mine)]).forEach((key) => {
+    if (isMap(base[key]) && isMap(mine[key]) && isMap(theirs[key])) out[key] = mergeEdits(base[key], mine[key], theirs[key]);
+    else if (same(base[key], mine[key])) { if (key in theirs) out[key] = theirs[key]; }
+    else if (key in mine) out[key] = mine[key];
+  });
+  return out;
+}
+let raidBase = null; // raidForm() as the PC's settings last filled it
+let raidSettingsJson = '';
+// The settings or the raid list changed on the PC while you have unsaved edits: load them, keep what you edited.
+function refreshRaidFormKeepingEdits(s) {
+  const base = raidBase, mine = raidForm();
+  const changed = (s.settingsJson || '') !== raidSettingsJson;
+  const open = new Set([...document.querySelectorAll('#raidList .raid')].filter((row) => !row.querySelector('.more').classList.contains('hidden')).map((row) => row.dataset.raid));
+  fillForm(s);
+  const merged = mergeEdits(base, mine, raidBase);
+  if ([...$('setupMethod').options].some((o) => o.value === merged.setupMethod)) $('setupMethod').value = merged.setupMethod;
+  RAID_CHECKS.forEach((id) => { $(id).checked = merged[id]; });
+  restoreRows(merged.rows);
+  document.querySelectorAll('#raidList .raid').forEach((row) => { if (open.has(row.dataset.raid)) row.querySelector('.more').classList.remove('hidden'); });
+  if (changed && !(pending && pending.cmd === 'setSettings')) { // while our own Apply is on its way, the change is ours
+    show($('raidMsg'), 'These settings changed on the PC. Apply sends only your edits; "Undo changes" drops them.', 'warn');
+  }
 }
 
 // The Apply bar belongs to the open tab and only shows while that tab has something to apply; a tab with unsaved
@@ -1033,6 +1059,7 @@ function syncApplyBar(busy = !!pending) {
 }
 function setDirty(on) {
   formDirty = on;
+  if (!on) $('raidMsg').className = 'status hidden';
   markTab('raid', on);
   syncApplyBar();
 }
@@ -1060,6 +1087,8 @@ function fillForm(s) {
   $('enableDragonPlant').checked = !!st.enableDragonPlant;
   buildRaidList(st, catalogOf(s), setups);
   lastFormSig = formSig(s);
+  raidSettingsJson = s.settingsJson || '';
+  raidBase = raidForm();
 }
 
 // The PC lists regions and raids in the game's own order; keep it exactly (no sorting here).
@@ -1081,7 +1110,6 @@ function styleSelect(sel) {
 function buildRaidList(st, catalog, setups) {
   const list = $('raidList');
   list.textContent = '';
-  lastCatalogSig = (currentState && catalogSig(currentState)) || '';
   if (!catalog.length) {
     // Older PC build without a raid list: fall back to the raids the settings already mention.
     const names = new Set([...(st.enabledRaidMaps || []), ...Object.keys(st.raidPriorities || {}), ...Object.keys(st.raidFloors || {})]);
@@ -1246,19 +1274,31 @@ function resolvePending(result) {
   clearTimeout(pending.timer);
   const meta = pending.meta;
   const cmdName = pending.cmd;
-  if (pending.cmd === 'getState' && result.ok) synced = true;
   pending = null;
-  // The automatic refresh on connect says nothing when it works.
-  if (meta && meta.auto && result.ok) { $('cmdMsg').classList.add('hidden'); plog('cmdMsg: Auto refresh done'); }
-  else flashCmd(result.ok ? (CMD_DONE[cmdName] || 'Done') + (result.msg ? ': ' + result.msg : '') : (CMD_FAIL[cmdName] || 'Refused') + ': ' + result.msg, result.ok ? 'ok' : 'bad');
+  flashCmd(result.ok ? (CMD_DONE[cmdName] || 'Done') + (result.msg ? ': ' + result.msg : '') : (CMD_FAIL[cmdName] || 'Refused') + ': ' + result.msg, result.ok ? 'ok' : 'bad');
   setButtons(false);
-  if (result.ok && result.msg === 'settings applied') setDirty(false);
-  if (result.ok && meta && meta.mod) {
-    setModDirty(meta.mod, false);
-    // The new config can arrive before this result, while the tab still counted as edited: draw it now.
-    const mod = modConfigs && modConfigs[meta.mod];
-    if (mod && modSignature(mod) !== modSig[meta.mod]) fillPanel(meta.mod);
+  // An edit made after Apply was pressed is not saved yet: it stays, and the tab stays marked.
+  if (result.ok && cmdName === 'setSettings') {
+    const now = raidForm();
+    $('raidMsg').className = 'status hidden';
+    if (same(now, meta.form) || same(now, raidBase)) { setDirty(false); if (currentState && !same(now, raidBase)) fillForm(currentState); }
   }
+  if (result.ok && meta && meta.mod) savedMod(meta.mod, meta.form);
+  const next = queuedMod;
+  queuedMod = null;
+  if (next && connected && synced && modDirty[next]) applyMod(next);
+}
+function savedMod(modId, sent) {
+  const mod = modConfigs && modConfigs[modId];
+  if (!mod || !modPanel(modId)) { setModDirty(modId, false); return; }
+  if (!same(collectPanel(modId), sent)) {
+    modBase[modId] = sent;
+    modSig[modId] = modSignature(mod);
+    return;
+  }
+  setModDirty(modId, false);
+  // The new config can arrive before this result, while the tab still counted as edited: draw it now.
+  if (modSignature(mod) !== modSig[modId]) fillPanel(modId);
 }
 function sendCommand(cmd, args, meta) {
   if (pending) return;
@@ -1275,6 +1315,7 @@ function sendCommand(cmd, args, meta) {
     meta,
     timer: setTimeout(() => {
       pending = null;
+      queuedMod = null;
       setButtons(false);
       const seen = lastPresence && typeof lastPresence.at === 'number' ? ' PC last seen ' + agoText(lastPresence.at) + ' ago.' : '';
       show($('cmdMsg'), (CMD_FAIL[cmd] ? CMD_FAIL[cmd] + ': no' : 'No') + ' answer from the PC.' + seen + ' Is the game tab open and signed in?', 'bad');
@@ -1296,6 +1337,8 @@ let modConfigs = null;
 let activeTab = 'home';
 const modSig = {};
 const modDirty = {};
+const modBase = {}; // collectPanel() right after the PC's settings were drawn: what differs from it was edited here
+let queuedMod = null; // a report filter picked while another command was on its way
 const MOD_ID = /^[A-Za-z0-9_-]{1,40}$/;
 
 function mk(tag, props, ...kids) {
@@ -2261,6 +2304,7 @@ function fillPanel(modId) {
   const folds = [...body.querySelectorAll('details')];
   if (folds.length === openFolds.length) folds.forEach((d, i) => { d.open = openFolds[i]; }); // a redraw keeps lists open
   modSig[modId] = modSignature(mod);
+  modBase[modId] = collectPanel(modId);
   setModDirty(modId, false);
 }
 
@@ -2312,6 +2356,23 @@ function collectPanel(modId) {
   return out;
 }
 
+// Only what was edited here; the PC keeps its own value for everything left out. A JSON field replaces the PC's whole
+// value, so its unedited entries are taken from the PC's newest one.
+function editsOf(modId, form) {
+  const base = modBase[modId] || {}, latest = modConfigs[modId].config || {};
+  const out = {};
+  Object.entries(form).forEach(([key, value]) => {
+    if (same(value, base[key])) return;
+    if (isMap(value) && isMap(base[key])) {
+      out[key] = Object.fromEntries(Object.entries(value).filter(([id, v]) => !same(v, base[key][id])));
+      return;
+    }
+    const [was, mine, theirs] = [base[key], value, latest[key]].map((v) => (typeof v === 'string' ? parseJson(v, null) : null));
+    out[key] = isMap(was) && isMap(mine) && isMap(theirs) ? JSON.stringify(mergeEdits(was, mine, theirs), null, 1) : value;
+  });
+  return out;
+}
+
 function modMessage(modId, text, cls) {
   const panel = modPanel(modId);
   if (!panel) return;
@@ -2350,7 +2411,11 @@ function riskyChanges(mod, config) {
 function applyMod(modId) {
   const mod = modConfigs && modConfigs[modId];
   if (!mod) return;
-  const config = collectPanel(modId);
+  if (pending) { queuedMod = modId; return; } // sent when the PC has answered
+  const form = collectPanel(modId);
+  const config = editsOf(modId, form);
+  if (!Object.keys(config).length) { fillPanel(modId); return; } // changed and changed back
+  const full = { ...mod.config, ...config };
   for (const field of mod.schema || []) {
     if (field && field.type === 'json' && typeof config[field.key] === 'string') {
       try { JSON.parse(config[field.key]); } catch (_) { modMessage(modId, (field.label || field.key) + ': not valid JSON', 'bad'); return; }
@@ -2358,20 +2423,21 @@ function applyMod(modId) {
   }
   for (const field of mod.schema || []) {
     if (!field || field.type !== 'number' || typeof field.key !== 'string') continue;
-    const n = config[field.key], label = field.label || field.key;
+    if (config[field.key] === undefined && config[field.notAbove] === undefined) continue;
+    const n = full[field.key], label = field.label || field.key;
     if (!Number.isInteger(n) || (Number.isFinite(field.min) && n < field.min) || (Number.isFinite(field.max) && n > field.max)) {
       modMessage(modId, label + ': enter a whole number from ' + field.min + ' to ' + field.max, 'bad'); return;
     }
-    if (field.notAbove && Number.isFinite(config[field.notAbove]) && n > config[field.notAbove]) {
+    if (field.notAbove && Number.isFinite(full[field.notAbove]) && n > full[field.notAbove]) {
       const other = (mod.schema.find((f) => f && f.key === field.notAbove) || {}).label || field.notAbove;
       modMessage(modId, label + ' cannot be above "' + other + '"', 'bad'); return;
     }
   }
   if (JSON.stringify(config).length > 55000) { modMessage(modId, 'Config too large to send', 'bad'); return; }
-  const warnings = riskyChanges(mod, config);
+  const warnings = riskyChanges(mod, full);
   if (warnings.length && !window.confirm(tr(warnings.join('\n\n') + '\n\nApply to the PC?'))) { modMessage(modId, 'Cancelled, nothing was sent.', 'dim'); return; }
   modPanel(modId).querySelector('[data-role="msg"]').className = 'status hidden';
-  sendCommand('setConfig', { mod: modId, config }, { mod: modId });
+  sendCommand('setConfig', { mod: modId, config }, { mod: modId, form });
 }
 
 // A mod's headline state for the Home tab: its first select (shown by its label) or else its first checkbox.
@@ -2431,7 +2497,7 @@ function renderConfigs(s) {
     refreshLiveStats(id);
     if (modDirty[id] && modSignature(parsed[id]) !== modSig[id]) {
       if (!(pending && pending.meta && pending.meta.mod === id)) { // while our own Apply is on its way, the change is ours
-        show(modPanel(id).querySelector('[data-role="msg"]'), 'These settings changed on the PC. "Undo changes" loads them; your edits stay until then.', 'warn');
+        show(modPanel(id).querySelector('[data-role="msg"]'), 'These settings changed on the PC. Apply sends only your edits; "Undo changes" drops them.', 'warn');
       }
     }
   });
@@ -2547,7 +2613,7 @@ async function linkConnect(link, ctrl) {
   if (!keys) { const e = new Error('this phone lost its key. Pair again.'); e.permanent = true; throw e; }
   const pcKey = await crypto.subtle.importKey('spki', fromB64(link.pub), EC, false, ['verify']);
   const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] });
-  let ws = null, timer = null;
+  let ws = null, timer = null, over = false;
   try {
     await new Promise((resolve, reject) => {
       const sid = toHex(randomBytes(12));
@@ -2594,7 +2660,8 @@ async function linkConnect(link, ctrl) {
         });
         const kinds = (pc.localDescription.sdp.match(/ typ \w+/g) || []).map((k) => k.slice(5));
         plog('link: own routes ' + (kinds.join(', ') || 'none'));
-        ws = await openRelay(link.room, async (m) => {
+        if (over) return;
+        const socket = await openRelay(link.room, async (m) => {
           if ((m.k !== 'answer' && m.k !== 'unknown') || typeof m.body !== 'string') return;
           const body = parseJson(m.body, {});
           if (body.sid !== sid || pc.signalingState !== 'have-local-offer') return;
@@ -2604,7 +2671,8 @@ async function linkConnect(link, ctrl) {
           arm(20000, 'no direct connection. Try the same Wi-Fi as the PC.');
           await pc.setRemoteDescription({ type: 'answer', sdp: body.sdp });
         });
-        if (ctrl.signal.aborted) return;
+        if (over) { socket.close(); return; } // opened too late: a forgotten one keeps a place in the PC's room
+        ws = socket;
         const body = JSON.stringify({ sid, sdp: pc.localDescription.sdp });
         const sig = toB64(await crypto.subtle.sign(EC_SIGN, keys.privateKey, enc.encode('offer|' + link.room + '|' + body)));
         ws.send(JSON.stringify({ k: 'offer', from: link.id, body, sig }));
@@ -2612,6 +2680,7 @@ async function linkConnect(link, ctrl) {
       })().catch(reject);
     });
   } finally {
+    over = true;
     clearTimeout(timer);
     linkChannel = null;
     $('unlockBox').classList.add('hidden');
@@ -2631,7 +2700,6 @@ function onLinkMessage(m, alive) {
     autoUnlock = false;
     $('unlockBox').classList.add('hidden');
     show($('conn'), 'Connected to your PC', 'ok');
-    if (!synced) sendCommand('getState', undefined, { auto: true });
   } else if (!connected) { // nothing counts before the PC said ready
   } else if (m.t === 'beat') {
     lastPresence = { id: 'link', at: m.now };
@@ -2640,6 +2708,7 @@ function onLinkMessage(m, alive) {
   } else if (m.t === 'state') {
     lastPresence = { id: 'link', at: nowMs() };
     currentState = m.state;
+    if (!synced) { synced = true; setButtons(!!pending); } // the PC sends its state by itself right after "ready"
     renderState(m.state);
     renderAlertRaids();
     showScreen('app');
@@ -2926,7 +2995,7 @@ function unpair(msg) {
   idb('readwrite', (store) => store.delete('phone')).catch(() => {});
   if (pending) { clearTimeout(pending.timer); pending = null; setButtons(false); }
   currentState = null;
-  lastFormSig = ''; lastCatalogSig = ''; knownRaids = new Set();
+  lastFormSig = ''; knownRaids = new Set();
   $('raidList').textContent = '';
   // The goodbye above needs a moment on the wire before the channel closes.
   if (connected) { const ctrl = streamAbort; streamAbort = null; setTimeout(() => ctrl && ctrl.abort(), 300); }
@@ -2953,7 +3022,7 @@ $('autoBtn').addEventListener('click', () => {
 $('cmdMsg').addEventListener('click', () => $('cmdMsg').classList.add('hidden'));
 $('refreshBtn').addEventListener('click', () => sendCommand('getState'));
 $('applyBtn').addEventListener('click', () => {
-  if (activeTab === 'raid') sendCommand('setSettings', { settings: collectSettings() });
+  if (activeTab === 'raid') sendCommand('setSettings', { settings: collectSettings() }, { form: raidForm() });
   else applyMod(activeTab);
 });
 $('resetBtn').addEventListener('click', () => {
