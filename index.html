@@ -201,6 +201,12 @@
   .rfoil { width: fit-content; background: linear-gradient(90deg, #c6a1ff, #7fd8ff, #a8ffb0, #fff59a, #ff9ed8); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
   /* Mod tabs, laid out like the mods' own windows: label and control on one line, tabs, Keep / Sell columns */
   input[type=number] { font: inherit; padding: 4px 6px; background: var(--field); color: var(--bright); border: 0; border-radius: 0; box-shadow: inset 0 0 0 1px #0c0c0c; }
+  .num-table { width: 100%; border-collapse: collapse; }
+  .num-table th { color: var(--dim); font-weight: normal; text-align: right; padding: 2px 4px; }
+  .num-table td { text-align: right; padding: 3px 4px; border-top: 1px solid #262626; white-space: nowrap; color: var(--bright); }
+  .num-table th:first-child, .num-table td:first-child { text-align: left; white-space: normal; padding-left: 0; color: inherit; }
+  .equip-rule { margin: 4px 0; padding: 4px 6px; box-shadow: inset 0 0 0 1px var(--line); }
+  .equip-stats { display: flex; gap: 14px; }
   .f-line { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
   .f-line > label { flex: 1 1 40%; margin: 0; }
   .f-line > select, .f-line > input { flex: 1 1 60%; width: auto; min-width: 0; }
@@ -407,7 +413,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.4.7';
+const PAGE_VERSION = '2.5.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -682,6 +688,27 @@ const PT = {
   'Dust from squeezes': 'Poeira de criaturas espremidas',
   'Stamina per hour': 'Stamina por hora',
   'Gold per stamina': 'Ouro por stamina',
+  'Battles per stamina': 'Batalhas por stamina',
+  'Stamina recovery': 'Recuperação de stamina',
+  'Experience with idle time': 'Experiência com tempo ocioso',
+  'By map': 'Por mapa',
+  'By floor': 'Por andar',
+  'Gold/h': 'Ouro/h',
+  'Potions to use': 'Poções a usar',
+  'Save at least': 'Guardar pelo menos',
+  'Refill below': 'Refil abaixo de',
+  'Rewards': 'Recompensas',
+  'Autocollect Daily Seashell': 'Autocoletar Concha Diária',
+  'Autocollect Level-Up Rewards': 'Autocoletar recompensas de level up',
+  'Auto-open Cubes': 'Abrir Cubos Automaticamente',
+  'Seamless autoplay': 'Autoplay contínuo',
+  'Autoplay delay (ms)': 'Atraso do autoplay (ms)',
+  'Auto-refill Stamina has no potion to use.': 'A recarga de Stamina não tem poção para usar.',
+  'Bestiary Automator settings applied': 'configurações do Bestiary Automator aplicadas',
+  'Only for this equipment': 'Somente para este equipamento',
+  'Add equipment rule': 'Adicionar regra de equipamento',
+  'Remove rule': 'Remover regra',
+  '(choose)': '(escolher)',
   'Gold': 'Ouro',
   'Experience': 'Experiência',
   'Runes': 'Runas',
@@ -757,6 +784,7 @@ const PT = {
 const PT_RULES = [
   [/^(.+): (On|Off)$/, '$1: $2'],
   [/^Battles (\d.*)$/, 'Batalhas $1'],
+  [/^(\d+) on$/, '$1 ligados'],
   [/^(\d+) \(([\d.,]+) gold\)$/, '$1 ($2 de ouro)'],
   [/^(\d+) \(([\d.,]+) dust\)$/, '$1 ($2 de poeira)'],
   [/^Floor (\d+)$/, 'Andar $1'],
@@ -1295,6 +1323,12 @@ function gaugeRow(field) {
   if (typeof field.color === 'string') word.style.color = field.color;
   return mk('div', { className: 'gauge' }, mk('span', { textContent: String(field.label || '') }), bar, word);
 }
+// field: { type: 'table', label, columns: [..], rows: [[name, value, ..], ..] }: numbers side by side, in a fold.
+function tableFold(field) {
+  const cells = (tag, list) => mk('tr', {}, ...(Array.isArray(list) ? list : []).map((v) => mk(tag, { textContent: String(v) })));
+  return mk('details', { className: 'list-fold' }, mk('summary', { textContent: String(field.label || '') }),
+    mk('table', { className: 'num-table' }, cells('th', field.columns), ...(Array.isArray(field.rows) ? field.rows : []).map((r) => cells('td', r))));
+}
 // "Label: value" -> [label, value], else null
 function statParts(field) {
   const m = /^([^:]{1,40}):\s(.+)$/.exec(String(field && field.label || ''));
@@ -1348,7 +1382,8 @@ const TAB_LOOK = {
   betterTasker: ['Tasker', GAME_ICONS + 'task-count.png'],
   autoseller: ['Seller', GAME_ICONS + 'goldpile.png'],
   daycare: ['Daycare', GAME_ICONS + 'daycare.png'],
-  huntAnalyzer: ['Hunt', GAME_ICONS + 'highscore.png']
+  huntAnalyzer: ['Hunt', GAME_ICONS + 'highscore.png'],
+  automator: ['Automator', GAME_ICONS + 'stamina.png']
 };
 function buildTabBar(ids) {
   const bar = $('tabBar');
@@ -1373,6 +1408,7 @@ function buildTabBar(ids) {
 // field: { k, type: select|bool|number|tri, label, options?, optionLabels?, itemOptions?, num?, nullEmpty?, min?, max? }
 // Item can narrow a select with item.o[k] = indexes into field.options (index 0 is always allowed).
 function detailControl(f, item, entryVal, defVal) {
+  if (f.type === 'equiprules') return equipRulesControl(f, entryVal);
   const id = 'd-' + Math.random().toString(36).slice(2);
   const wrap = mk('div');
   let get, raw, set;
@@ -1421,9 +1457,55 @@ function detailControl(f, item, entryVal, defVal) {
   return { el: wrap, get, raw: () => input.value, rawDefault, reset: () => { input.value = rawDefault; if (input.value !== rawDefault && f.type !== 'number') input.value = ''; } };
 }
 
+// Better Boosted Maps: rules of one map, each for one equipment and its stats. With rules, only a matching boost is farmed.
+// What a rule leaves at Default is left out of it.
+function equipRulesControl(f, start) {
+  const wrap = mk('div');
+  const list = mk('div');
+  let rules = [];
+  const floors = Array.from({ length: 16 }, (_, i) => String(i));
+  const changed = () => wrap.dispatchEvent(new Event('change', { bubbles: true }));
+  const addRule = (rule) => {
+    const parts = [
+      { k: 'name', type: 'select', label: 'Equipment', options: ['', ...(f.equipment || [])], optionLabels: ['(choose)'] },
+      { k: 'floor', type: 'select', label: 'Floor', options: ['', ...floors], optionLabels: ['Default', ...floors.map((n) => 'Floor ' + n)] },
+      { k: 'setupMethod', type: 'select', label: 'Setup method', options: ['', ...(f.setups || [])], optionLabels: ['(use the default)'] },
+      { k: 'autoRefillStamina', type: 'tri', label: 'Auto-refill Stamina' }
+    ].map((p) => [p.k, detailControl(p, null, p.k === 'name' ? (rule.equipmentNames || [])[0] : rule[p.k], '')]);
+    const ctl = Object.fromEntries(parts);
+    const own = Array.isArray(rule.equipmentStats) ? rule.equipmentStats : [rule.equipmentStat || 'all'];
+    const stats = ['ad', 'ap', 'hp'].map((stat) => [stat, detailControl({ type: 'bool', label: stat.toUpperCase() }, null, own.includes('all') || own.includes(stat), true)]);
+    const remove = mk('button', { type: 'button', className: 'danger', textContent: 'Remove rule' });
+    const el = mk('div', { className: 'equip-rule' }, ctl.name.el, mk('div', { className: 'equip-stats' }, ...stats.map((s) => s[1].el)),
+      ctl.floor.el, ctl.setupMethod.el, ctl.autoRefillStamina.el, remove);
+    const entry = {
+      el,
+      get() {
+        const name = ctl.name.get();
+        if (!name) return null;
+        const picked = stats.filter((s) => s[1].get()).map((s) => s[0]);
+        const out = { equipmentNames: [name], equipmentStats: picked.length === 0 || picked.length === 3 ? ['all'] : picked };
+        if (ctl.autoRefillStamina.get() !== undefined) out.autoRefillStamina = ctl.autoRefillStamina.get();
+        if (ctl.setupMethod.get()) out.setupMethod = ctl.setupMethod.get();
+        if (ctl.floor.get() !== '') out.floor = Number(ctl.floor.get());
+        return out;
+      }
+    };
+    remove.addEventListener('click', () => { rules = rules.filter((r) => r !== entry); el.remove(); changed(); });
+    rules.push(entry);
+    list.append(el);
+  };
+  const add = mk('button', { type: 'button', textContent: 'Add equipment rule' });
+  add.addEventListener('click', () => { if (rules.length < (f.max || 30)) addRule({}); });
+  (Array.isArray(start) ? start : []).forEach((r) => { if (r && typeof r === 'object') addRule(r); });
+  wrap.append(mk('div', { className: 'field-note', textContent: f.label || '' }), list, add);
+  const get = () => rules.map((r) => r.get()).filter(Boolean);
+  return { el: wrap, get, raw: () => JSON.stringify(get()), rawDefault: '[]', reset: () => { rules = []; list.textContent = ''; } };
+}
+
 // detail: { key?, fields: [...], defaults: {...}, full?: bool }. Returns { el, entry(): object|null }.
 // full: an entry holds every field (dropped when all equal the defaults). Otherwise only non-default fields
-// are written on top of the existing entry (keeps keys this editor does not know, e.g. equipmentRules).
+// are written on top of the existing entry (keeps keys this editor does not know).
 function buildDetail(detail, item, existing, onEntry) {
   const defaults = detail.defaults || {};
   const base = existing && typeof existing === 'object' ? existing : null;
@@ -2143,6 +2225,7 @@ function fillPanel(modId) {
       return;
     }
     if (field.type === 'gauge') { body.append(gaugeRow(field)); return; }
+    if (field.type === 'table') { body.append(tableFold(field)); return; }
     if (field.type === 'slots') { body.append(fieldSlots(modId, field)); return; }
     if (field.type === 'heading') {
       // Read-only mods (Hunt Analyzer) send their numbers as "Label: value" headings: draw them as rows.
@@ -2295,6 +2378,8 @@ function applyMod(modId) {
 function modHeadline(mod) {
   const schema = Array.isArray(mod.schema) ? mod.schema : [];
   const cfg = mod.config || {};
+  const own = schema.find((f) => f && f.type === 'headline'); // a mod without one master switch (Automator) sends its own
+  if (own) return { text: String(own.label || ''), on: !!own.on };
   // The first field is the mod's master switch or mode (BBM: enabled, Tasker: state, Autoseller: auto mode).
   const first = schema.find((f) => f && typeof f.key === 'string');
   const sel = first && first.type === 'select' ? first : null;
