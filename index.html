@@ -67,6 +67,7 @@
   .check label { margin: 0; color: #e6e6e6; font-size: 16px; }
   .status { white-space: pre-line; padding: 4px 6px; border-radius: 0; background: #151515; border: 0; box-shadow: inset 0 0 0 1px #0c0c0c; font-size: 16px; min-height: 0; }
   .region { color: var(--accent); margin: 8px 0 2px; padding-bottom: 1px; border-bottom: 1px solid var(--line); font-size: 16px; }
+  #raidList.by-end { display: flex; flex-direction: column; }
   .raid { padding: 3px 0; border-bottom: 1px solid #2a2a2a; }
   .raid.found { outline: 1px solid var(--accent); }
   .raid-name { flex: 1; cursor: pointer; font-size: 16px; color: var(--bright); }
@@ -423,7 +424,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.6.3';
+const PAGE_VERSION = '2.6.4';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -1008,9 +1009,11 @@ function renderAutoBtn(s) {
   btn.disabled = !known || !!pending;
 }
 
+// Ending soonest first; a raid without a known end goes last.
 const liveOf = (s) => {
   const list = parseJson(s && s.liveJson, []);
-  return Array.isArray(list) ? list.filter((x) => x && typeof x.n === 'string') : [];
+  return Array.isArray(list) ? list.filter((x) => x && typeof x.n === 'string')
+    .sort((a, b) => (a.x || Number.MAX_SAFE_INTEGER) - (b.x || Number.MAX_SAFE_INTEGER)) : [];
 };
 function timeLeft(ms) {
   if (!ms) return '';
@@ -1262,7 +1265,10 @@ function setRaidShow(mode) {
 }
 function applyFilter() {
   const q = $('search').value.trim().toLowerCase();
-  const live = new Set(liveOf(currentState).map((r) => r.n));
+  const liveNames = liveOf(currentState).map((r) => r.n);
+  const live = new Set(liveNames);
+  const byEnd = raidShow === 'live'; // one list in liveOf() order, without the region headings
+  $('raidList').classList.toggle('by-end', byEnd);
   const rows = [...document.querySelectorAll('#raidList .raid')];
   const visibleRegions = new Set();
   let shown = 0;
@@ -1270,9 +1276,10 @@ function applyFilter() {
     const hit = (!q || row.dataset.raid.toLowerCase().includes(q))
       && (raidShow === 'all' || (raidShow === 'on' ? row.querySelector('.js-on').checked : live.has(row.dataset.raid)));
     row.classList.toggle('hidden', !hit);
+    row.style.order = byEnd ? String(liveNames.indexOf(row.dataset.raid)) : '';
     if (hit) { shown++; visibleRegions.add(row.dataset.region); }
   });
-  document.querySelectorAll('#raidList .region').forEach((h) => h.classList.toggle('hidden', !visibleRegions.has(h.dataset.region)));
+  document.querySelectorAll('#raidList .region').forEach((h) => h.classList.toggle('hidden', byEnd || !visibleRegions.has(h.dataset.region)));
   $('raidEmpty').textContent = rows.length ? 'No raids match.' : 'No raids to show yet.';
   $('raidEmpty').classList.toggle('hidden', shown > 0);
   // The two buttons only touch the raids on screen: say so while some are filtered out.
