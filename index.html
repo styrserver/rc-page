@@ -381,6 +381,7 @@
         <div id="alertEvents">
           <div class="check"><input id="alertShiny" type="checkbox"><label for="alertShiny">Shiny drop</label></div>
           <div class="check"><input id="alertStamina" type="checkbox"><label for="alertStamina">Stamina full</label></div>
+          <div class="check" id="alertPotionsRow"><input id="alertPotions" type="checkbox"><label for="alertPotions">Out of stamina potions</label></div>
           <div class="check"><input id="alertBag" type="checkbox"><label for="alertBag">Creature or equipment bag full</label></div>
           <div class="f-line"><label for="alertRaid">Raid started</label>
             <select id="alertRaid"><option value="off">Off</option><option value="selected">Selected in Raid Hunter</option><option value="list">My own list</option></select></div>
@@ -424,7 +425,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.6.4';
+const PAGE_VERSION = '2.6.5';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -592,6 +593,7 @@ const PT = {
   'Notify this phone': 'Notificar este celular',
   'Shiny drop': 'Drop shiny',
   'Stamina full': 'Stamina cheia',
+  'Out of stamina potions': 'Sem poções de stamina',
   'Creature or equipment bag full': 'Bolsa de criaturas ou equipamentos cheia',
   'Raid started': 'Raid começou',
   'Selected in Raid Hunter': 'Selecionadas no Raid Hunter',
@@ -2842,6 +2844,8 @@ function renderAlerts() {
   $('alertEvents').classList.toggle('hidden', !on);
   $('alertShiny').checked = alerts.shiny === true;
   $('alertStamina').checked = alerts.stamina === true;
+  $('alertPotions').checked = alerts.potions === true;
+  $('alertPotionsRow').classList.toggle('hidden', typeof alerts.potions !== 'boolean'); // an older PC build does not know it
   $('alertBag').checked = alerts.bag === true;
   $('alertRaid').value = ['selected', 'list'].includes(alerts.raid) ? alerts.raid : 'off';
   renderAlertRaids();
@@ -2865,6 +2869,7 @@ function sendAlerts(extra) {
   const raid = $('alertRaid').value;
   const alerts = {
     shiny: $('alertShiny').checked, stamina: $('alertStamina').checked, bag: $('alertBag').checked, raid,
+    ...(typeof pcAlerts.alerts.potions === 'boolean' && { potions: $('alertPotions').checked }),
     raids: raid === 'list' && $('alertRaids').dataset.sig ? $('alertRaids').get() : pcAlerts.alerts.raids, lang: ptOn ? 'pt' : 'en'
   };
   pcAlerts.alerts = alerts;

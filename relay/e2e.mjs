@@ -25,6 +25,7 @@ engine = put(engine, `const LK_PAGE_ORIGIN = 'https://styrserver.github.io';`, `
 engine = put(engine, `new URL(endpoint).protocol !== 'https:' || `, '');
 engine = put(engine, 'const LK_ALERT_MS = 20 * 1000;', 'const LK_ALERT_MS = 200;');
 engine = put(engine, 'const LK_ALERT_SETTLE_MS = 60 * 1000;', 'const LK_ALERT_SETTLE_MS = 1500;');
+engine = put(engine, 'const LK_POTIONS_MS = 30 * 60 * 1000;', 'const LK_POTIONS_MS = 3000;');
 engine = put(engine, 'const LK_TEST_MS = 5 * 1000;', 'const LK_TEST_MS = 1000;');
 const ms = readFileSync(join(EXT, 'mods/Super_Mods/Mod_Settings.js'), 'utf8').replace(/\r\n/g, '\n');
 const cut = (a, b) => ms.slice(ms.indexOf(a), ms.indexOf(b, ms.indexOf(a)));
@@ -219,10 +220,11 @@ try {
   check('test notification arrives, encrypted and signed', test && test.signed === true && test.coding === 'aes128gcm' && Number(test.ttl) > 0 && test.lang === 'en', JSON.stringify(test));
   check('phone hears that the test was sent', await until('sent', () => a.js(`/Test sent/.test($('alertMsg').textContent)`)));
   await pc.js(`battle('s1', { monsterDrop: { gameId: 1, shiny: true }, monsterContainerIsFull: true }); player.staminaWillBeFullAt = Date.now() + 500; raids.live.push({ n: 'Quiet Raid', x: Date.now() + 9e6 })`);
+  await pc.js(`player.inventory = { stamina1: 1 }`); await sleep(500); await pc.js(`player.inventory = {}`);
   await sleep(1500);
   check('nothing is sent for events that are off', !pushed.length, JSON.stringify(pushed));
-  await a.js(`['alertShiny', 'alertStamina', 'alertBag'].forEach((id) => $(id).click()); $('alertRaid').value = 'selected'; $('alertRaid').dispatchEvent(new Event('change', { bubbles: true }))`);
-  await until('saved', () => pc.js(`(() => { const p = JSON.parse(localStorage.superModLink).phones[0].alerts; return p && p.shiny && p.bag && p.stamina && p.raid === 'selected'; })()`));
+  await a.js(`['alertShiny', 'alertStamina', 'alertPotions', 'alertBag'].forEach((id) => $(id).click()); $('alertRaid').value = 'selected'; $('alertRaid').dispatchEvent(new Event('change', { bubbles: true }))`);
+  await until('saved', () => pc.js(`(() => { const p = JSON.parse(localStorage.superModLink).phones[0].alerts; return p && p.shiny && p.bag && p.stamina && p.potions && p.raid === 'selected'; })()`));
   await pc.js(`battle('s2', { monsterDrop: { gameId: 1, shiny: false } }); battle('s3', { monsterDrop: { gameId: 1, shiny: true } })`);
   await sleep(800);
   check('shiny drop: one notification with the name', pushed.length === 1 && pushed[0].e === 'shiny' && pushed[0].n === 'Rat', JSON.stringify(pushed)); pushed.length = 0;
@@ -244,6 +246,16 @@ try {
   check('stamina filled by a potion: no notification', !pushed.length, JSON.stringify(pushed));
   await pc.js(`player.staminaWillBeFullAt = Date.now() + 600`);
   check('stamina full: notification', (await got('stamina'))?.e === 'stamina');
+  // Two Minis and a Strong; the Automator keeps the Strong. Settings alone, then the last usable potion, then found and used again.
+  await pc.js(`player.inventory = { stamina1: 2, stamina3: 1 }; window.bestiaryAutomator = { getAllowedPotions: () => ({ stamina1: 0 }) }`); await sleep(500);
+  await pc.js(`bestiaryAutomator.getAllowedPotions = (inv) => ({ stamina1: inv.stamina1 })`); await sleep(500);
+  await pc.js(`bestiaryAutomator.getAllowedPotions = () => ({ stamina1: 0 })`); await sleep(500);
+  await pc.js(`bestiaryAutomator.getAllowedPotions = (inv) => ({ stamina1: inv.stamina1 }); player.inventory = { stamina1: 1, stamina3: 1 }`); await sleep(700);
+  check('potions left or only settings changed: no notification', !pushed.length, JSON.stringify(pushed));
+  await pc.js(`player.inventory = { stamina1: 0, stamina3: 1 }`); await sleep(700);
+  await pc.js(`player.inventory = { stamina1: 1, stamina3: 1 }`); await sleep(500);
+  await pc.js(`player.inventory = { stamina1: 0, stamina3: 1 }`); await sleep(700);
+  check('out of usable potions: one notification', pushed.length === 1 && pushed[0].e === 'potions', JSON.stringify(pushed)); pushed.length = 0;
   await pc.js(`for (let i = 0; i < 4; i++) battle('b' + i, { equipContainerIsFull: i % 2 === 0 })`);
   await sleep(800);
   check('bag full: once, even when it keeps filling up', pushed.length === 1 && pushed[0].e === 'bag-equipment', JSON.stringify(pushed)); pushed.length = 0;

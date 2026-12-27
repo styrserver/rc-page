@@ -6,6 +6,7 @@ const TEXTS = {
     shiny: ['Shiny drop!', '{n}'],
     raid: ['Raid started', '{n}'],
     stamina: ['Stamina full', 'Your stamina is full.'],
+    potions: ['Out of stamina potions', 'You have no stamina potions left to use.'],
     'bag-creature': ['Creature bag full', 'New creatures no longer fit.'],
     'bag-equipment': ['Equipment bag full', 'New equipment no longer fits.'],
     other: ['SuperMods Remote', 'Something happened in your game.']
@@ -15,6 +16,7 @@ const TEXTS = {
     shiny: ['Drop shiny!', '{n}'],
     raid: ['Raid começou', '{n}'],
     stamina: ['Stamina cheia', 'Sua stamina está cheia.'],
+    potions: ['Sem poções de stamina', 'Você não tem mais poções de stamina para usar.'],
     'bag-creature': ['Bolsa de criaturas cheia', 'Novas criaturas não cabem mais.'],
     'bag-equipment': ['Bolsa de equipamentos cheia', 'Novos equipamentos não cabem mais.'],
     other: ['SuperMods Remote', 'Algo aconteceu no seu jogo.']
