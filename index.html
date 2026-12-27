@@ -423,7 +423,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.6.1';
+const PAGE_VERSION = '2.6.2';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -474,7 +474,8 @@ function flashCmd(text, cls) {
 /* ---------- settings of this phone ---------- */
 const K_PREFS = 'rcPagePrefs'; // { lang: auto | en | pt, awake, icon: a key of APP_ICONS }
 // Original game and SuperMods sprites. Each has -32 (no background), -192, -512 and -maskable .png files in icons/, and its own web manifest.
-const APP_ICONS = { hat: 'SuperMods hat', codex: 'Skull book', spellbook: 'Spellbook', chest: 'Chest', scroll: 'Scroll', gazer: 'Gazer', dragonlord: 'Dragon', warlock: 'Wizard' };
+const APP_ICONS = { hat: 'SuperMods hat', codex: 'Skull book', spellbook: 'Spellbook', chest: 'Chest', scroll: 'Scroll', gazer: 'Gazer', dragonlord: 'Red dragon', warlock: 'Wizard',
+  tome: 'Tome', skeleton: 'Skeleton', ghost: 'Ghost', spider: 'Spider', fire: 'Fire', orc: 'Orc', greendragon: 'Green dragon', crystal: 'Crystal' };
 const prefs = (() => {
   let v = null;
   try { v = JSON.parse(localStorage.getItem(K_PREFS)); } catch (_) { /* unreadable: defaults */ }
@@ -575,8 +576,15 @@ const PT = {
   'Spellbook': 'Livro de magias',
   'Chest': 'Baú',
   'Scroll': 'Pergaminho',
-  'Dragon': 'Dragão',
+  'Red dragon': 'Dragão vermelho',
   'Wizard': 'Mago',
+  'Tome': 'Tomo',
+  'Skeleton': 'Esqueleto',
+  'Ghost': 'Fantasma',
+  'Spider': 'Aranha',
+  'Fire': 'Fogo',
+  'Green dragon': 'Dragão verde',
+  'Crystal': 'Cristal',
   'Already on your home screen? Remove it and add it again to change its icon there. On iPhone, you then pair again.': 'Já está na tela inicial? Remova e adicione de novo para trocar o ícone lá. No iPhone, pareie de novo depois.',
   'This phone': 'Este celular',
   'Notifications': 'Notificações',
