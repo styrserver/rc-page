@@ -6,8 +6,8 @@
 <meta name="robots" content="noindex, nofollow">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://bestiaryarena.com; font-src https://bestiaryarena.com; connect-src 'self' wss://supermod-remote-relay.supermodsremote.workers.dev; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>SuperMods Remote</title>
-<link rel="icon" type="image/png" href="icon-32.png">
-<link rel="apple-touch-icon" href="icon-128.png">
+<link rel="icon" type="image/png" href="icons/hat-32.png">
+<link rel="apple-touch-icon" href="icons/hat-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#141414">
 <style>
@@ -243,7 +243,7 @@
   /* Pairing and unlocking: a screen of its own, the controls stay hidden until the PC let this phone in. */
   #gate { max-width: 420px; margin: 0 auto; padding-top: 7vh; }
   #gate header { flex-direction: column; text-align: center; margin: 0 0 12px; gap: 6px; }
-  #gate header img { width: 72px; height: 72px; }
+  #gate header img { width: 64px; height: 64px; }
   #gate h1 { font-size: 24px; }
   #gate section { padding: 12px; }
   #gate button.primary { width: 100%; min-height: 48px; margin-top: 12px; }
@@ -258,6 +258,10 @@
   #settings .set-head { justify-content: space-between; align-items: center; }
   #settings .set-head h2 { margin: 0; }
   #settings .set-head button { flex: none; }
+  #setIcon { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0; }
+  #setIcon button { padding: 4px; line-height: 0; }
+  #setIcon button[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 0; }
+  #setIcon img { width: 100%; max-width: 64px; height: auto; image-rendering: pixelated; }
   body.settings-open #stick, body.settings-open #gate, body.settings-open #app, body.settings-open #dock { display: none; }
   #gate .status { margin-top: 10px; padding: 8px; }
 </style>
@@ -267,7 +271,7 @@
   <div id="stick" class="hidden">
     <section id="pcBox">
       <div class="conn-line">
-        <img src="icon-32.png" alt="" width="24" height="24">
+        <img class="app-icon" src="icons/hat-32.png" alt="" width="24" height="24">
         <div id="conn" class="status dim">Connecting...</div>
         <button type="button" class="settings-btn" aria-label="Settings" title="Settings">&#9881;</button>
       </div>
@@ -276,7 +280,7 @@
   </div>
 
   <div id="gate">
-    <header><img src="icon-128.png" alt="" width="72" height="72"><h1>SuperMods Remote</h1></header>
+    <header><img class="app-icon" src="icons/hat-32.png" alt="" width="64" height="64"><h1>SuperMods Remote</h1></header>
     <button type="button" class="settings-btn" aria-label="Settings" title="Settings">&#9881;</button>
 
     <section id="pairBox" class="hidden">
@@ -364,6 +368,9 @@
       <div class="f-line"><label for="setLang">Language</label>
         <select id="setLang"><option value="auto">Automatic</option><option value="en">English</option><option value="pt">Português (Brasil)</option></select></div>
       <div class="check" id="setAwakeRow"><input id="setAwake" type="checkbox"><label for="setAwake">Keep the screen on</label></div>
+      <div id="setIconLabel" style="margin-top:8px">Icon</div>
+      <div id="setIcon" role="group" aria-labelledby="setIconLabel"></div>
+      <p class="dim">Already on your home screen? Remove it and add it again to change its icon there. On iPhone, you then pair again.</p>
     </section>
     <section id="setAlerts">
       <h2>Notifications</h2>
@@ -416,7 +423,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.5.2';
+const PAGE_VERSION = '2.6.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -465,13 +472,24 @@ function flashCmd(text, cls) {
 }
 
 /* ---------- settings of this phone ---------- */
-const K_PREFS = 'rcPagePrefs'; // { lang: auto | en | pt, awake }
+const K_PREFS = 'rcPagePrefs'; // { lang: auto | en | pt, awake, icon: a key of APP_ICONS }
+// Original game and SuperMods sprites. Each has -32 (no background), -192, -512 and -maskable .png files in icons/, and its own web manifest.
+const APP_ICONS = { hat: 'SuperMods hat', codex: 'Skull book', spellbook: 'Spellbook', chest: 'Chest', scroll: 'Scroll', gazer: 'Gazer', dragonlord: 'Dragon', warlock: 'Wizard' };
 const prefs = (() => {
   let v = null;
   try { v = JSON.parse(localStorage.getItem(K_PREFS)); } catch (_) { /* unreadable: defaults */ }
-  return { lang: v && ['en', 'pt'].includes(v.lang) ? v.lang : 'auto', awake: !!(v && v.awake) };
+  return { lang: v && ['en', 'pt'].includes(v.lang) ? v.lang : 'auto', awake: !!(v && v.awake), icon: v && Object.prototype.hasOwnProperty.call(APP_ICONS, v.icon) ? v.icon : 'hat' };
 })();
 const savePrefs = () => localStorage.setItem(K_PREFS, JSON.stringify(prefs));
+// The home screen takes its icon from the manifest (Android) or the touch icon (iPhone) when the page is added.
+function applyIcon() {
+  const small = 'icons/' + prefs.icon + '-32.png';
+  document.querySelector('link[rel=icon]').href = small;
+  document.querySelector('link[rel=apple-touch-icon]').href = 'icons/' + prefs.icon + '-192.png';
+  document.querySelector('link[rel=manifest]').href = prefs.icon === 'hat' ? 'manifest.webmanifest' : 'icons/' + prefs.icon + '.webmanifest';
+  document.querySelectorAll('.app-icon, .tab[data-tab=home] img').forEach((img) => { img.src = small; });
+  document.querySelectorAll('#setIcon button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.icon === prefs.icon)));
+}
 let wakeLock = null;
 async function keepAwake() {
   if (!navigator.wakeLock) return;
@@ -551,6 +569,15 @@ const PT = {
   'Language': 'Idioma',
   'Automatic': 'Automático',
   'Keep the screen on': 'Manter a tela ligada',
+  'Icon': 'Ícone',
+  'SuperMods hat': 'Chapéu do SuperMods',
+  'Skull book': 'Livro da caveira',
+  'Spellbook': 'Livro de magias',
+  'Chest': 'Baú',
+  'Scroll': 'Pergaminho',
+  'Dragon': 'Dragão',
+  'Wizard': 'Mago',
+  'Already on your home screen? Remove it and add it again to change its icon there. On iPhone, you then pair again.': 'Já está na tela inicial? Remova e adicione de novo para trocar o ícone lá. No iPhone, pareie de novo depois.',
   'This phone': 'Este celular',
   'Notifications': 'Notificações',
   'Notify this phone': 'Notificar este celular',
@@ -1437,7 +1464,7 @@ tabBarEl.addEventListener('scroll', syncDock, { passive: true });
 // Short names and game icons, so every tab fits side by side. A mod not listed here shows its own title.
 const GAME_ICONS = 'https://bestiaryarena.com/assets/icons/';
 const TAB_LOOK = {
-  home: ['Home', 'icon-32.png'],
+  home: ['Home', ''], // the chosen icon
   raid: ['Raids', GAME_ICONS + 'raid.png'],
   boostedMaps: ['Boosted', GAME_ICONS + 'map.png'],
   betterTasker: ['Tasker', GAME_ICONS + 'task-count.png'],
@@ -1455,7 +1482,7 @@ function buildTabBar(ids) {
   all.forEach((id) => {
     const title = id === 'home' ? 'Home' : id === 'raid' ? 'Raid Hunter' : modTitle(id);
     const [label, icon] = Object.prototype.hasOwnProperty.call(TAB_LOOK, id) ? TAB_LOOK[id] : [title.slice(0, 14), GAME_ICONS + 'info.png'];
-    const b = mk('button', { type: 'button', className: 'tab', title }, mk('img', { alt: '', onload() { if (this.naturalHeight <= 12) this.width = this.naturalWidth * 2; }, src: icon }), mk('span', { textContent: label }));
+    const b = mk('button', { type: 'button', className: 'tab', title }, mk('img', { alt: '', onload() { if (this.naturalHeight <= 12) this.width = this.naturalWidth * 2; }, src: id === 'home' ? 'icons/' + prefs.icon + '-32.png' : icon }), mk('span', { textContent: label }));
     b.dataset.tab = id;
     b.setAttribute('role', 'tab');
     bar.append(b);
@@ -3110,6 +3137,17 @@ document.querySelectorAll('.settings-btn').forEach((b) => b.addEventListener('cl
 $('setClose').addEventListener('click', () => toggleSettings(false));
 $('setLang').value = prefs.lang;
 $('setLang').addEventListener('change', () => { prefs.lang = $('setLang').value; savePrefs(); applyLanguage(); if (pcAlerts && pcAlerts.on) sendAlerts(); });
+Object.entries(APP_ICONS).forEach(([id, name]) => {
+  const b = mk('button', { type: 'button', title: name }, mk('img', { src: 'icons/' + id + '-192.png', alt: '' }));
+  b.dataset.icon = id;
+  b.setAttribute('aria-label', name);
+  b.addEventListener('click', () => {
+    prefs.icon = id; savePrefs(); applyIcon();
+    idb('readwrite', (store) => store.put(id, 'icon')).catch((e) => plog('icon: ' + e.message)); // sw.js reads it for notifications
+  });
+  $('setIcon').append(b);
+});
+applyIcon();
 $('setAwake').checked = prefs.awake;
 $('setAwakeRow').classList.toggle('hidden', !navigator.wakeLock);
 $('setAwake').addEventListener('change', () => { prefs.awake = $('setAwake').checked; savePrefs(); keepAwake(); });

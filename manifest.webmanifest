@@ -9,9 +9,20 @@
   "theme_color": "#141414",
   "icons": [
     {
-      "src": "icon-128.png",
-      "sizes": "128x128",
+      "src": "icons/hat-192.png",
+      "sizes": "192x192",
       "type": "image/png"
+    },
+    {
+      "src": "icons/hat-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/hat-maskable.png",
+      "sizes": "520x520",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

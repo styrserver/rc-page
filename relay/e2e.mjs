@@ -267,6 +267,8 @@ try {
   handlers.notificationclick({ notification: { close() {} }, waitUntil() {} });
   await sleep(50);
   check('service worker shows a text for every push and opens the page', shown[0] === 'Shiny drop!|Rat $&' && /^Stamina cheia/.test(shown[1]) && shown.length === 5 && shown.slice(2).every((t) => /^SuperMods Remote/.test(t)) && opened.length === 1, shown.join(' / '));
+  await a.js(`document.querySelector('#setIcon [data-icon=codex]').click()`);
+  check('picked icon is used everywhere and kept for notifications', await until('icon', () => a.js(`idb('readonly', (s) => s.get('icon')).then((v) => v === 'codex' && JSON.parse(localStorage.rcPagePrefs).icon === 'codex' && document.querySelector('link[rel=manifest]').href.endsWith('/icons/codex.webmanifest') && [...document.querySelectorAll('.app-icon, .tab[data-tab=home] img')].every((i) => i.src.endsWith('/icons/codex-32.png')))`)));
   await a.js('toggleSettings(false)');
 
   await a.go(PAGE + '/rc-page/');

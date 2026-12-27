@@ -20,6 +20,17 @@ const TEXTS = {
     other: ['SuperMods Remote', 'Algo aconteceu no seu jogo.']
   }
 };
+// The icon picked in the page's settings; the same database as idb() in index.html.
+const pickedIcon = () => new Promise((resolve, reject) => {
+  const open = indexedDB.open('supermod-remote', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('keys');
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const base = open.result, req = base.transaction('keys').objectStore('keys').get('icon');
+    req.onsuccess = () => { base.close(); resolve(req.result || 'hat'); };
+    req.onerror = () => { base.close(); reject(req.error); };
+  };
+}).catch(() => 'hat');
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 // Browsers require a visible notification for every push, so an unreadable one still shows something.
@@ -29,9 +40,9 @@ self.addEventListener('push', (e) => {
   const texts = data.lang === 'pt' ? TEXTS.pt : TEXTS.en;
   const known = typeof data.e === 'string' && Object.prototype.hasOwnProperty.call(texts, data.e);
   const [title, body] = texts[known ? data.e : 'other'];
-  const options = { body: body.replace('{n}', () => String(data.n || '').slice(0, 300)), icon: 'icon-128.png' };
+  const options = { body: body.replace('{n}', () => String(data.n || '').slice(0, 300)) };
   if (data.e !== 'shiny' && data.e !== 'raid') options.tag = String(data.e); // only the newest of these is worth keeping
-  e.waitUntil(self.registration.showNotification(title, options));
+  e.waitUntil(pickedIcon().then((icon) => self.registration.showNotification(title, { ...options, icon: 'icons/' + icon + '-192.png' })));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
