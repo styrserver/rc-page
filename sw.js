@@ -1,24 +1,28 @@
 // Shows the notifications a paired PC sends while the page is closed. It caches nothing.
-// Event kinds come from pushTo() in the extension's content/client.js; {n} is a creature or raid name.
+// Event kinds come from pushTo() in the extension's content/client.js; {n} is a creature or raid name, {t} when the raid ends.
 const TEXTS = {
   en: {
-    test: ['Notifications work', 'Your PC can reach this phone.'],
-    shiny: ['Shiny drop!', '{n}'],
+    test: ['Test received', 'Notifications work on this phone.'],
+    shiny: ['Shiny drop!', 'You got a shiny {n}.'],
+    'shiny-unnamed': ['Shiny drop!', 'Check your creatures.'],
     raid: ['Raid started', '{n}'],
-    stamina: ['Stamina full', 'Your stamina is full.'],
-    potions: ['Out of stamina potions', 'You have no stamina potions left to use.'],
-    'bag-creature': ['Creature bag full', 'New creatures no longer fit.'],
-    'bag-equipment': ['Equipment bag full', 'New equipment no longer fits.'],
+    'raid-until': ['Raid started', '{n}, ends {t}'],
+    stamina: ['Stamina full', 'Time to play: new stamina is being wasted.'],
+    potions: ['Out of stamina potions', 'None left that you allow to be used.'],
+    'bag-creature': ['Creature bag full', 'Make room to keep new drops.'],
+    'bag-equipment': ['Equipment bag full', 'Make room to keep new drops.'],
     other: ['SuperMods Remote', 'Something happened in your game.']
   },
   pt: {
-    test: ['As notificações funcionam', 'Seu PC consegue avisar este celular.'],
-    shiny: ['Drop shiny!', '{n}'],
+    test: ['Teste recebido', 'As notificações funcionam neste celular.'],
+    shiny: ['Drop shiny!', 'Você ganhou shiny: {n}.'],
+    'shiny-unnamed': ['Drop shiny!', 'Veja suas criaturas.'],
     raid: ['Raid começou', '{n}'],
-    stamina: ['Stamina cheia', 'Sua stamina está cheia.'],
-    potions: ['Sem poções de stamina', 'Você não tem mais poções de stamina para usar.'],
-    'bag-creature': ['Bolsa de criaturas cheia', 'Novas criaturas não cabem mais.'],
-    'bag-equipment': ['Bolsa de equipamentos cheia', 'Novos equipamentos não cabem mais.'],
+    'raid-until': ['Raid começou', '{n}, até {t}'],
+    stamina: ['Stamina cheia', 'Hora de jogar: a stamina nova está sendo perdida.'],
+    potions: ['Sem poções de stamina', 'Não resta nenhuma que você permita usar.'],
+    'bag-creature': ['Bolsa de criaturas cheia', 'Libere espaço para novos drops.'],
+    'bag-equipment': ['Bolsa de equipamentos cheia', 'Libere espaço para novos drops.'],
     other: ['SuperMods Remote', 'Algo aconteceu no seu jogo.']
   }
 };
@@ -33,17 +37,25 @@ const pickedIcon = () => new Promise((resolve, reject) => {
     req.onerror = () => { base.close(); reject(req.error); };
   };
 }).catch(() => 'hat');
+// The phone's own 12 or 24 hour clock, with the weekday when it is not today.
+function clock(time, lang) {
+  const at = new Date(time), hour = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return at.toDateString() === new Date().toDateString() ? hour : at.toLocaleDateString(lang, { weekday: 'short' }) + ' ' + hour;
+}
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 // Browsers require a visible notification for every push, so an unreadable one still shows something.
 self.addEventListener('push', (e) => {
   let data = {};
   try { data = e.data.json() || {}; } catch (_) { /* shows "other" */ }
-  const texts = data.lang === 'pt' ? TEXTS.pt : TEXTS.en;
-  const known = typeof data.e === 'string' && Object.prototype.hasOwnProperty.call(texts, data.e);
-  const [title, body] = texts[known ? data.e : 'other'];
-  const options = { body: body.replace('{n}', () => String(data.n || '').slice(0, 300)) };
-  if (data.e !== 'shiny' && data.e !== 'raid') options.tag = String(data.e); // only the newest of these is worth keeping
+  const pt = data.lang === 'pt', texts = pt ? TEXTS.pt : TEXTS.en;
+  const kind = data.e === 'shiny' && !data.n ? 'shiny-unnamed' : data.e === 'raid' && Number.isFinite(data.x) ? 'raid-until' : data.e;
+  const known = typeof kind === 'string' && Object.prototype.hasOwnProperty.call(texts, kind);
+  const [title, body] = texts[known ? kind : 'other'];
+  const values = { n: () => String(data.n || '').slice(0, 300), t: () => clock(data.x, pt ? 'pt-BR' : 'en') };
+  const options = { body: body.replace(/\{([nt])\}/g, (_, key) => values[key]()), badge: 'icons/badge-96.png' }; // badge: Android's status bar
+  // Only the newest of the others is worth keeping; renotify: it still makes a sound when it replaces an old one.
+  if (data.e !== 'shiny' && data.e !== 'raid') Object.assign(options, { tag: String(data.e), renotify: true });
   e.waitUntil(pickedIcon().then((icon) => self.registration.showNotification(title, { ...options, icon: 'icons/' + icon + '-192.png' })));
 });
 self.addEventListener('notificationclick', (e) => {

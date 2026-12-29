@@ -388,7 +388,7 @@
           <div id="alertRaids" class="hidden" style="max-height:300px;overflow:auto;margin:8px 0"></div>
           <button type="button" id="alertTest">Send a test</button>
         </div>
-        <p class="dim">The game must be open on the PC. Also works while this page is closed.</p>
+        <p class="dim">Keep the game open on your PC. You can close this page.</p>
       </div>
     </section>
     <section id="setPhone">
@@ -425,7 +425,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.6.5';
+const PAGE_VERSION = '2.6.6';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -599,7 +599,7 @@ const PT = {
   'Selected in Raid Hunter': 'Selecionadas no Raid Hunter',
   'My own list': 'Minha própria lista',
   'Send a test': 'Enviar um teste',
-  'The game must be open on the PC. Also works while this page is closed.': 'O jogo precisa estar aberto no PC. Também funciona com esta página fechada.',
+  'Keep the game open on your PC. You can close this page.': 'Mantenha o jogo aberto no PC. Você pode fechar esta página.',
   'Connect to your PC to change notifications.': 'Conecte ao seu PC para mudar as notificações.',
   'Update the extension on the PC to get notifications.': 'Atualize a extensão no PC para receber notificações.',
   'On iPhone, add this page to the Home Screen, open it from there and pair again to get notifications.': 'No iPhone, adicione esta página à Tela de Início, abra por lá e pareie de novo para receber notificações.',
@@ -613,7 +613,8 @@ const PT = {
   'The test could not be sent. Try again later.': 'Não foi possível enviar o teste. Tente mais tarde.',
   'Wait a few seconds before the next test.': 'Espere alguns segundos antes do próximo teste.',
   'Could not switch notifications on. Try again.': 'Não foi possível ligar as notificações. Tente de novo.',
-  'Raid Hunter is not running on the PC, so raids are not reported.': 'O Raid Hunter não está ativo no PC, então as raids não são avisadas.',
+  'Raid alerts need Raid Hunter. Enable it on the PC.': 'Os avisos de raid precisam do Raid Hunter. Ative-o no PC.',
+  'This phone stopped accepting notifications. Turn them on again.': 'Este celular parou de aceitar notificações. Ligue-as de novo.',
   'There is no account: this phone is paired with your PC. Turn 2-step verification on or off on the PC, in Mod Settings, Remote.': 'Não existe conta: este celular está pareado com seu PC. Ligue ou desligue a verificação em duas etapas no PC, em Mod Settings, Remoto.',
   'Unpair this phone': 'Desparear este celular',
   'Log': 'Log',
@@ -2810,7 +2811,7 @@ function onAlerts(m) {
   pcAlerts = { key: String(m.key || ''), on: m.on === true, alerts: { ...a, raids: Array.isArray(a.raids) ? a.raids.map(String) : [] } };
   renderAlerts();
   if (m.test) {
-    const [text, cls] = { ok: ['Test sent. It should show up in a moment.', 'ok'], wait: ['Wait a few seconds before the next test.', 'warn'], off: ['Notifications are off.', 'warn'] }[m.test]
+    const [text, cls] = { ok: ['Test sent. It should show up in a moment.', 'ok'], wait: ['Wait a few seconds before the next test.', 'warn'], off: ['This phone stopped accepting notifications. Turn them on again.', 'warn'] }[m.test]
       || ['The test could not be sent. Try again later.', 'bad'];
     show($('alertMsg'), text, cls);
   }
@@ -2836,7 +2837,7 @@ function renderAlerts() {
   const { on, alerts } = pcAlerts;
   const noRaids = alerts.raid !== 'off' && currentState && currentState.coreActive === false;
   if (!alertBusy) {
-    if (on && noRaids) show($('alertMsg'), 'Raid Hunter is not running on the PC, so raids are not reported.', 'warn');
+    if (on && noRaids) show($('alertMsg'), 'Raid alerts need Raid Hunter. Enable it on the PC.', 'warn');
     else show($('alertMsg'), on ? 'Notifications are on.' : 'Notifications are off.', on ? 'ok' : 'dim');
   }
   $('alertOn').checked = on;

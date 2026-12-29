@@ -27,6 +27,7 @@ engine = put(engine, 'const LK_ALERT_MS = 20 * 1000;', 'const LK_ALERT_MS = 200;
 engine = put(engine, 'const LK_ALERT_SETTLE_MS = 60 * 1000;', 'const LK_ALERT_SETTLE_MS = 1500;');
 engine = put(engine, 'const LK_POTIONS_MS = 30 * 60 * 1000;', 'const LK_POTIONS_MS = 3000;');
 engine = put(engine, 'const LK_TEST_MS = 5 * 1000;', 'const LK_TEST_MS = 1000;');
+engine = put(engine, 'const LK_RETRY_MS = 30 * 1000;', 'const LK_RETRY_MS = 1000;');
 const ms = readFileSync(join(EXT, 'mods/Super_Mods/Mod_Settings.js'), 'utf8').replace(/\r\n/g, '\n');
 const cut = (a, b) => ms.slice(ms.indexOf(a), ms.indexOf(b, ms.indexOf(a)));
 const uiHtml = cut('<div id="remote-link-section"', '`;\n        rightColumn.appendChild(remoteContent)');
@@ -228,9 +229,9 @@ try {
   await pc.js(`battle('s2', { monsterDrop: { gameId: 1, shiny: false } }); battle('s3', { monsterDrop: { gameId: 1, shiny: true } })`);
   await sleep(800);
   check('shiny drop: one notification with the name', pushed.length === 1 && pushed[0].e === 'shiny' && pushed[0].n === 'Rat', JSON.stringify(pushed)); pushed.length = 0;
-  await pc.js(`raids.live.push({ n: 'Other Raid', x: Date.now() + 9e6 }, { n: 'Picked Raid', x: Date.now() + 9e6 })`);
+  await pc.js(`raids.live.push({ n: 'Other Raid', x: Date.now() + 9e6 }, { n: 'Picked Raid', x: Date.now() + 6e5 })`);
   await sleep(1000);
-  check('raid: only the selected one, once', pushed.length === 1 && pushed[0].e === 'raid' && pushed[0].n === 'Picked Raid', JSON.stringify(pushed)); pushed.length = 0;
+  check('raid: only the selected one, once', pushed.length === 1 && pushed[0].e === 'raid' && pushed[0].n === 'Picked Raid' && pushed[0].x > Date.now() && pushed[0].ttl > 500 && pushed[0].ttl <= 600, JSON.stringify(pushed)); pushed.length = 0;
   await a.js(`$('alertRaid').value = 'list'; $('alertRaid').dispatchEvent(new Event('change', { bubbles: true }))`);
   await until('list', () => a.js(`!!document.querySelector('#alertRaids [data-id="Own Raid"]')`));
   await a.js(`document.querySelector('#alertRaids [data-id="Own Raid"]').click()`);
@@ -264,6 +265,11 @@ try {
     && await pc.js(`JSON.parse(localStorage.superModLink).phones[0].push.endpoint`) === subscription.endpoint);
   check('locked: raid list gone from the settings', await a.js(`$('alertRaids').children.length === 0 && $('alertForm').offsetHeight === 0`));
   await online(a);
+  pushAnswer = 503;
+  await pc.js(`battle('s3a', { monsterDrop: { gameId: 1, shiny: true } })`);
+  await until('first try', () => pushed.length === 1); pushAnswer = 201;
+  await sleep(2500);
+  check('a busy push service: tried once more', pushed.length === 2 && pushed.every((p) => p.e === 'shiny'), JSON.stringify(pushed)); pushed.length = 0;
   pushAnswer = 410;
   await pc.js(`battle('s4', { monsterDrop: { gameId: 1, shiny: true } })`);
   check('an address the browser gave up is forgotten', await until('forgotten', () => pc.js(`JSON.parse(localStorage.superModLink).phones[0].push === null`)));
@@ -273,12 +279,12 @@ try {
   check('service worker registers under the page rules', await a.js(`navigator.serviceWorker.register('sw.js', { scope: './' }).then(() => navigator.serviceWorker.ready).then((r) => !!r.active)`));
   // Headless Chrome delivers no push events, so the worker's own handlers are called here.
   const handlers = {}, shown = [], opened = [];
-  new Function('self', sw)({ addEventListener: (k, f) => { handlers[k] = f; }, registration: { showNotification: async (title, o) => shown.push(title + '|' + o.body) },
+  new Function('self', sw)({ addEventListener: (k, f) => { handlers[k] = f; }, registration: { showNotification: async (title, o) => shown.push(title + '|' + o.body + (o.tag && !o.renotify ? ' SILENT' : '')) },
     clients: { matchAll: async () => [], openWindow: async (u) => opened.push(u) } });
-  for (const text of ['{"e":"shiny","n":"Rat $&","lang":"en"}', '{"e":"stamina","lang":"pt"}', '{"e":"constructor"}', 'not json', 'null']) handlers.push({ data: { json: () => JSON.parse(text) }, waitUntil() {} });
+  for (const text of ['{"e":"shiny","n":"Rat $&","lang":"en"}', '{"e":"stamina","lang":"pt"}', '{"e":"constructor"}', 'not json', 'null', '{"e":"shiny","n":""}', `{"e":"raid","n":"Rats","x":${Date.now()}}`, '{"e":"raid","n":"Rats"}']) handlers.push({ data: { json: () => JSON.parse(text) }, waitUntil() {} });
   handlers.notificationclick({ notification: { close() {} }, waitUntil() {} });
   await sleep(50);
-  check('service worker shows a text for every push and opens the page', shown[0] === 'Shiny drop!|Rat $&' && /^Stamina cheia/.test(shown[1]) && shown.length === 5 && shown.slice(2).every((t) => /^SuperMods Remote/.test(t)) && opened.length === 1, shown.join(' / '));
+  check('service worker shows a text for every push and opens the page', shown[0] === 'Shiny drop!|You got a shiny Rat $&.' && /^Stamina cheia/.test(shown[1]) && shown.length === 8 && !shown.join().includes('SILENT') && shown[5] === 'Shiny drop!|Check your creatures.' && /\|Rats, ends \d+:\d\d/.test(shown[6]) && shown[7] === 'Raid started|Rats' && shown.slice(2, 5).every((t) => /^SuperMods Remote/.test(t)) && opened.length === 1, shown.join(' / '));
   await a.js(`document.querySelector('#setIcon [data-icon=codex]').click()`);
   check('picked icon is used everywhere and kept for notifications', await until('icon', () => a.js(`idb('readonly', (s) => s.get('icon')).then((v) => v === 'codex' && JSON.parse(localStorage.rcPagePrefs).icon === 'codex' && document.querySelector('link[rel=manifest]').href.endsWith('/icons/codex.webmanifest') && [...document.querySelectorAll('.app-icon, .tab[data-tab=home] img')].every((i) => i.src.endsWith('/icons/codex-32.png')))`)));
   await a.js('toggleSettings(false)');
