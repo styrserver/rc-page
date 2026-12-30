@@ -425,7 +425,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.6.7';
+const PAGE_VERSION = '2.7.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -817,6 +817,7 @@ const PT = {
   'These settings changed on the PC. Apply sends only your edits; "Undo changes" drops them.': 'Estas configurações mudaram no PC. "Aplicar" envia só as suas edições; "Desfazer" as descarta.',
   'Press Allow on the PC.': 'Clique em Permitir no PC.',
   'Looking for the PC...': 'Procurando o PC...',
+  'No answer yet. If the PC does not ask to allow this phone, check the code and press Pair again.': 'Ainda sem resposta. Se o PC não pedir para permitir este celular, confira o código e toque em Parear de novo.',
   'Pairing failed': 'Falha ao parear',
   'no connection to the relay': 'sem conexão com o servidor de pareamento',
   'the relay closed the connection': 'o servidor de pareamento encerrou a conexão',
@@ -1290,6 +1291,28 @@ function applyFilter() {
   $('noneBtn').textContent = shown < rows.length ? 'Unselect shown' : 'Select none';
 }
 
+// Only what was edited on this page, for a PC that merges it into its own settings (state.acceptsEdits).
+function raidEdits() {
+  const now = raidForm(), edits = {}, raids = {};
+  ['setupMethod', ...RAID_CHECKS].forEach((key) => { if (now[key] !== raidBase[key]) edits[key] = now[key]; });
+  Object.entries(now.rows).forEach(([name, row]) => {
+    const was = raidBase.rows[name] || {}, edit = {};
+    if (row.on !== was.on) edit.on = row.on;
+    if (row.prio !== was.prio) edit.priority = row.prio;
+    if (row.floor !== was.floor) edit.floor = /^\d+$/.test(row.floor) ? parseInt(row.floor, 10) : row.floor;
+    if (row.stam !== was.stam) edit.autoRefillStamina = row.stam === 'default' ? null : row.stam === 'on';
+    if (row.setup !== was.setup) edit.setupMethod = row.setup === 'default' ? null : row.setup;
+    if (Object.keys(edit).length) raids[name] = edit;
+  });
+  if (Object.keys(raids).length) edits.raids = raids;
+  return edits;
+}
+function applyRaid() {
+  const edits = raidEdits();
+  if (!Object.keys(edits).length) { setDirty(false); return; } // changed and changed back
+  sendCommand('setSettings', currentState && currentState.acceptsEdits ? { edits } : { settings: collectSettings() }, { form: raidForm() });
+}
+// Whole settings, for PC builds before 6.0.11.
 function collectSettings() {
   const base = settingsOf(currentState);
   const rows = [...document.querySelectorAll('#raidList .raid')];
@@ -2590,6 +2613,7 @@ const K_LINK = 'rcPageLink'; // { id, room, pub }: this phone's id, the PC's roo
 const EC = { name: 'ECDSA', namedCurve: 'P-256' };
 const EC_SIGN = { name: 'ECDSA', hash: 'SHA-256' };
 const PAIR_WAIT_MS = 5 * 60 * 1000;
+const PAIR_SEEN_MS = 8000; // the PC confirms a right code at once; builds before 6.0.11 never do
 const enc = new TextEncoder();
 const toHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 const toB64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
@@ -2629,7 +2653,8 @@ function openRelay(room, onMessage, onClose) {
   });
 }
 
-async function pairWithCode(raw, name) {
+// onWait(seen): true once the PC has the request, false when it stays silent. signal: a newer try replaces this one.
+async function pairWithCode(raw, name, signal, onWait) {
   const code = raw.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
   if (!/^[0-9A-HJKMNP-TV-Z]{16}$/.test(code)) throw new Error('the code has 16 letters and digits');
   const base = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
@@ -2638,31 +2663,36 @@ async function pairWithCode(raw, name) {
   const key = await crypto.subtle.importKey('raw', bits.slice(16), 'AES-GCM', false, ['encrypt', 'decrypt']);
   const keys = await crypto.subtle.generateKey(EC, false, ['sign', 'verify']);
   const nonce = toHex(randomBytes(12));
-  let ws;
+  let ws, seenTimer;
   try {
     const reply = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('no answer from the PC. Is the code still shown there?')), PAIR_WAIT_MS);
       const settle = (fn) => (v) => { clearTimeout(timer); fn(v); };
+      signal.addEventListener('abort', () => settle(reject)(new Error('replaced by a new try')));
       openRelay(toHex(bits.slice(0, 16)), async (m) => {
         if (m.k !== 'pc') return;
         try {
           const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(m.iv), additionalData: enc.encode('pc') }, key, fromB64(m.ct));
           const r = JSON.parse(new TextDecoder().decode(plain));
+          if (r.seen === nonce) { clearTimeout(seenTimer); if (!signal.aborted) onWait(true); }
           if (r.nonce === nonce) settle(resolve)(r);
         } catch (_) { /* not from our PC */ }
       }, () => settle(reject)(new Error('the relay closed the connection'))).then(async (socket) => {
         ws = socket;
+        if (signal.aborted) { socket.close(); return; }
         const iv = randomBytes(12);
         const data = { name, nonce, pub: toB64(await crypto.subtle.exportKey('spki', keys.publicKey)) };
         const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode('phone') }, key, enc.encode(JSON.stringify(data)));
+        if (signal.aborted) return;
+        seenTimer = setTimeout(() => onWait(false), PAIR_SEEN_MS);
         socket.send(JSON.stringify({ k: 'phone', iv: toB64(iv), ct: toB64(ct) }));
-        show($('pairMsg'), 'Press Allow on the PC.', 'warn');
       }).catch(settle(reject));
     });
+    if (signal.aborted) throw new Error('replaced by a new try');
     if (!reply.ok) throw new Error('the PC refused this phone');
     await idb('readwrite', (store) => store.put(keys, 'phone'));
     localStorage.setItem(K_LINK, JSON.stringify({ id: reply.id, room: reply.room, pub: reply.pub }));
-  } finally { if (ws) ws.close(); }
+  } finally { clearTimeout(seenTimer); if (ws) ws.close(); }
 }
 
 let linkChannel = null;
@@ -2986,17 +3016,23 @@ async function linkLoop(gen) {
   }
 }
 
+let pairTry = null; // AbortController of the newest try
 $('pairBtn').addEventListener('click', async () => {
   const btn = $('pairBtn'); btn.disabled = true;
+  if (pairTry) pairTry.abort();
+  const mine = pairTry = new AbortController();
   show($('pairMsg'), 'Looking for the PC...', 'dim');
   try {
-    await pairWithCode($('pairCode').value, $('pairName').value.trim() || 'Phone');
+    await pairWithCode($('pairCode').value, $('pairName').value.trim() || 'Phone', mine.signal, (seen) => {
+      btn.disabled = seen;
+      show($('pairMsg'), seen ? 'Press Allow on the PC.' : 'No answer yet. If the PC does not ask to allow this phone, check the code and press Pair again.', 'warn');
+    });
     $('pairCode').value = '';
     $('pairMsg').className = 'status hidden';
     enterApp();
   } catch (e) {
-    show($('pairMsg'), 'Pairing failed: ' + e.message, 'bad');
-  } finally { btn.disabled = false; }
+    if (!mine.signal.aborted) show($('pairMsg'), 'Pairing failed: ' + e.message, 'bad');
+  } finally { if (pairTry === mine) { pairTry = null; btn.disabled = false; } }
 });
 // Dashes and capitals by themselves while typing at the end.
 $('pairCode').addEventListener('input', (e) => {
@@ -3090,7 +3126,7 @@ $('autoBtn').addEventListener('click', () => {
 $('cmdMsg').addEventListener('click', () => $('cmdMsg').classList.add('hidden'));
 $('refreshBtn').addEventListener('click', () => sendCommand('getState'));
 $('applyBtn').addEventListener('click', () => {
-  if (activeTab === 'raid') sendCommand('setSettings', { settings: collectSettings() }, { form: raidForm() });
+  if (activeTab === 'raid') applyRaid();
   else applyMod(activeTab);
 });
 $('resetBtn').addEventListener('click', () => {

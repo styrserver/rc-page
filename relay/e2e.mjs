@@ -42,10 +42,11 @@ window.state = { player: { getSnapshot: () => ({ context: player }) }, board: { 
 window.BAWait = { gameState: (f) => f() };
 window.battle = (seed, rewardScreen) => { onBoard({ context: { serverResults: { seed, rewardScreen } } }); onBoard({ context: { serverResults: { seed, rewardScreen } } }); };
 ${engine}
-SuperModRemote.setCore({ raids: () => raids, getState: () => ({ catalogJson: JSON.stringify([{ n: 'Own Raid', r: 'R' }, { n: 'Picked Raid', r: 'R' }]) }) });
+SuperModRemote.setCore({ raids: () => raids, commands: { setSettings: (a) => { window.raidArgs = a; return { ok: true, msg: 'settings applied' }; } }, getState: () => ({ acceptsEdits: true, catalogJson: JSON.stringify([{ n: 'Own Raid', r: 'R' }, { n: 'Picked Raid', r: 'R' }]) }) });
 const W = ${JSON.stringify(words)}, t = (k) => { const v = W[k.split('.').pop()]; if (!v) throw new Error('missing ' + k); return v; };
 const tReplace = (k, r) => Object.entries(r).reduce((s, [a, b]) => s.replace('{' + a + '}', b), t(k));
 const settingsCheckboxRowHtml = (id, l) => '<div><label><input type="checkbox" id="' + id + '">' + l + '</label></div>';
+window.asked = []; const askInSettingsModal = async (_, o) => { asked.push(o.text); return { choice: o.buttons[0].value }; };
 const applyAdvancedActionButtonStyle = () => {}, modSettingsModalWatchCleanups = [], content = document.getElementById('c');
 content.innerHTML = \`${uiHtml}\`;
 ${uiJs}
@@ -164,8 +165,15 @@ try {
   await pair(b, 'AAAA-BBBB-CCCC-DDDD');
   await sleep(1500);
   check('wrong code: the PC sees nothing', !(await info(pc)).pairing.request);
-  await b.go(PAGE + '/rc-page/');
+  check('wrong code: the phone does not claim the PC was reached', !await b.js(`/Press Allow/.test($('pairMsg').textContent)`), await b.js(`$('pairMsg').textContent`));
+  check('wrong code: hint, and Pair works again without a reload', await until('hint', () => b.js(`/check the code/.test($('pairMsg').textContent) && !$('pairBtn').disabled`)));
 
+  await pair(b, code.toLowerCase());
+  await until('request', async () => (await info(pc)).pairing?.request);
+  check('right code after a wrong one: the PC confirms it', await until('seen', () => b.js(`/^Press Allow/.test($('pairMsg').textContent) && $('pairBtn').disabled`)));
+  await pc.js(`document.querySelector('#remote-link-no').click()`);
+  await until('denied', () => b.js(`/refused/.test($('pairMsg').textContent)`));
+  code = await newCode(pc);
   await pair(a, code.toLowerCase());
   await until('request', async () => (await info(pc)).pairing?.request);
   check('nothing stored before Allow', (await info(pc)).phones.length === 0);
@@ -212,6 +220,10 @@ try {
   await cdp('Browser.grantPermissions', { origin: PAGE, permissions: ['notifications'], browserContextId: a.context });
   await a.js(`makePush = async () => (${JSON.stringify(subscription)}); toggleSettings(true)`);
   const got = async (e, limit = 4000) => { const hit = await until(e, () => pushed.find((p) => p.e === e || p.broken), limit); pushed.length = 0; return hit; };
+  await a.js(`(() => { renderState({ ...currentState, catalogJson: JSON.stringify([{ n: 'Own Raid', r: 'R' }, { n: 'Picked Raid', r: 'R' }]) }); selectTab('raid'); const row = [...document.querySelectorAll('#raidList .raid')].find((r) => r.dataset.raid === 'Own Raid'); row.querySelector('.js-on').click(); row.querySelector('.js-floor').value = 'auto-10'; $('applyBtn').click(); })()`);
+  check('raid settings: only the edits are sent, then nothing is left to apply', await until('raid saved', () => pc.js('!!window.raidArgs')) && await until('clean', () => a.js('!pending && !formDirty'))
+    && await pc.js('JSON.stringify(raidArgs)') === '{"edits":{"raids":{"Own Raid":{"on":true,"floor":"auto-10"}}}}', await pc.js('JSON.stringify(window.raidArgs)'));
+  await a.js(`selectTab('home')`);
   check('notifications: off at first', await a.js(`!!pcAlerts && !$('alertOn').checked && $('alertEvents').offsetHeight === 0`), await a.js(`$('alertMsg').textContent`));
   await pc.js(`battle('s0', { monsterDrop: { gameId: 1, shiny: true } })`);
   await a.js(`$('alertOn').click()`);
@@ -354,6 +366,28 @@ try {
   await b.js(`window.confirm = () => true; $('logoutBtn').click()`);
   check('after unpairing: pair screen, no controls', await controls(b) === '' && await b.js(`$('pairBox').offsetHeight > 0 && currentState === null`));
   check('Unpair on the phone removes it from the PC', await until('gone', async () => (await info(pc2)).phones.length === 0));
+
+  // Paired with 2-step off, switched on after the setup window has passed.
+  const twoStep = `document.querySelector('#remote-link-two-step')`;
+  const late = `(() => { const d = JSON.parse(localStorage.superModLink); d.phones[0].enrollUntil = 1; localStorage.superModLink = JSON.stringify(d); })()`;
+  const freed = () => until('freed', async () => !(await info(pc2)).phones.length && await pc2.js(`document.querySelector('#remote-link-pair').offsetHeight > 0`));
+  const pairPlain = async () => {
+    await pc2.js('SuperModLink.setTwoStep(false)');
+    code = await newCode(pc2);
+    await pair(b, code);
+    await until('request', async () => (await info(pc2)).pairing?.request);
+    await pc2.js(`document.querySelector('#remote-link-yes').click()`);
+    await online(b);
+    await pc2.js(late);
+  };
+  await pairPlain();
+  await pc2.js(`${twoStep}.click()`);
+  check('2-step on, too late to set up: warned, phone removed, pairing offered', await freed() && await pc2.js('asked.length') === 1 && await pc2.js(`${twoStep}.checked`), JSON.stringify(await info(pc2)));
+  check('the phone goes back to pairing', await until('unpaired', () => b.js('!linkOf()')));
+  await pairPlain();
+  await pc2.js(`(() => { const d = JSON.parse(localStorage.superModLink); d.twoStep = true; localStorage.superModLink = JSON.stringify(d); })()`);
+  await b.go(PAGE + '/rc-page/');
+  check('missed 2-step setup: the phone says why and its place is free', await until('told', () => b.js(`!linkOf() && /not set up in time/.test($('pairMsg').textContent)`)) && await freed(), await b.js(`$('pairMsg').textContent`));
 } catch (e) {
   check('test ran to the end', false, e.stack);
 } finally {
