@@ -425,7 +425,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.7.0';
+const PAGE_VERSION = '2.8.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -1049,7 +1049,7 @@ function renderLive(s) {
   if (raidShow === 'live') applyFilter();
 }
 
-const formSig = (s) => (s.catalogJson || '') + '|' + (s.settingsJson || '') + '|' + (s.setupOptionsJson || '');
+const formSig = (s) => (s.catalogJson || '') + '|' + (s.settingsJson || '') + '|' + (s.setupOptionsJson || '') + '|' + (s.setupTeamsJson || '');
 
 function snapshotRows() {
   const snap = {};
@@ -1139,6 +1139,24 @@ function fillOptions(select, values, selected) {
   select.value = values.includes(selected) ? selected : values[0];
 }
 
+// Setup Manager teams belong to one map: puts those of one map into a setup select, replacing the ones in it. With
+// Better Setups labels in the list too, each gets a header, as on the PC. A choice that is gone becomes `fallback`;
+// without a fallback it stays listed. The PC checks the teams again when it uses them.
+const TEAM_PREFIX = 'Setup Manager: ';
+function setTeams(select, names, fallback) {
+  const teams = Array.isArray(names) ? names.map(String) : [];
+  const value = select.value;
+  const own = [...select.options].filter((o) => !o.value.startsWith(TEAM_PREFIX));
+  const isLabel = (o) => !['', 'default', AUTO_SETUP].includes(o.value);
+  const labels = own.filter(isLabel);
+  const teamOptions = teams.map((name) => mk('option', { value: TEAM_PREFIX + name, textContent: name }));
+  const group = (label, options) => (labels.length && teams.length ? [mk('optgroup', { label }, ...options)] : options);
+  select.replaceChildren(...own.filter((o) => !isLabel(o)), ...group('Better Setups', labels), ...group('Setup Manager', teamOptions));
+  if (![...select.options].some((o) => o.value === value) && fallback === undefined) select.append(mk('option', { value, textContent: value }));
+  select.value = value;
+  if (select.selectedIndex < 0) select.value = fallback;
+}
+
 function fillForm(s) {
   const st = settingsOf(s);
   const setups = setupOptionsOf(s);
@@ -1146,7 +1164,7 @@ function fillForm(s) {
   $('autoRefillStamina').checked = !!st.autoRefillStamina;
   $('fasterAutoplay').checked = !!st.fasterAutoplay;
   $('enableDragonPlant').checked = !!st.enableDragonPlant;
-  buildRaidList(st, catalogOf(s), setups);
+  buildRaidList(st, catalogOf(s), setups, parseObj(s.setupTeamsJson));
   lastFormSig = formSig(s);
   raidSettingsJson = s.settingsJson || '';
   raidBase = raidForm();
@@ -1168,7 +1186,7 @@ function styleSelect(sel) {
   sel.classList.add('p-' + sel.value);
 }
 
-function buildRaidList(st, catalog, setups) {
+function buildRaidList(st, catalog, setups, teams) {
   const list = $('raidList');
   list.textContent = '';
   if (!catalog.length) {
@@ -1183,12 +1201,12 @@ function buildRaidList(st, catalog, setups) {
     const head = document.createElement('div');
     head.className = 'region'; head.textContent = region; head.dataset.region = region;
     list.appendChild(head);
-    raids.forEach((c) => list.appendChild(buildRaidRow(c, st, enabled.has(c.n), setups, previous.size > 0 && !previous.has(c.n))));
+    raids.forEach((c) => list.appendChild(buildRaidRow(c, st, enabled.has(c.n), setups, teams[c.n], previous.size > 0 && !previous.has(c.n))));
   });
   applyFilter();
 }
 
-function buildRaidRow(c, st, on, setups, isNew) {
+function buildRaidRow(c, st, on, setups, teams, isNew) {
   const row = document.createElement('div');
   row.className = 'raid'; row.dataset.raid = c.n; row.dataset.region = c.r || 'Other';
   const own = (st.raidSettings && st.raidSettings[c.n]) || {};
@@ -1234,7 +1252,9 @@ function buildRaidRow(c, st, on, setups, isNew) {
   const setup = document.createElement('select'); setup.className = 'js-setup';
   const values = ['default', ...setups];
   values.forEach((v) => { const o = document.createElement('option'); o.value = v; o.textContent = v === 'default' ? 'Default (global)' : v; setup.appendChild(o); });
-  setup.value = own.setupMethod && values.includes(own.setupMethod) ? own.setupMethod : 'default';
+  setTeams(setup, teams, 'default');
+  setup.value = own.setupMethod || 'default';
+  if (setup.selectedIndex < 0) setup.value = 'default';
   more.append(l1, stam, l2, setup);
 
   const refreshCustom = () => { custom.classList.toggle('hidden', stam.value === 'default' && setup.value === 'default'); };
@@ -1535,10 +1555,11 @@ function buildTabBar(ids) {
 }
 
 /* detail editor: the small per-item panel (like the right-click menu on the PC) */
-// field: { k, type: select|bool|number|tri, label, options?, optionLabels?, itemOptions?, num?, nullEmpty?, min?, max? }
+// field: { k, type: select|bool|number|tri, label, options?, optionLabels?, itemOptions?, num?, nullEmpty?, min?, max?, setupTeams?, mapFrom? }
+// setupTeams: { <map id>: [team names] }; the map is the field named mapFrom, or the item itself without it.
 // Item can narrow a select with item.o[k] = indexes into field.options (index 0 is always allowed).
 function detailControl(f, item, entryVal, defVal) {
-  if (f.type === 'equiprules') return equipRulesControl(f, entryVal);
+  if (f.type === 'equiprules') return equipRulesControl(f, entryVal, item);
   const id = 'd-' + Math.random().toString(36).slice(2);
   const wrap = mk('div');
   let get, raw, set;
@@ -1584,12 +1605,12 @@ function detailControl(f, item, entryVal, defVal) {
   }
   wrap.className = 'f-line';
   wrap.append(mk('label', { htmlFor: id, textContent: f.label || f.k }), input);
-  return { el: wrap, get, raw: () => input.value, rawDefault, reset: () => { input.value = rawDefault; if (input.value !== rawDefault && f.type !== 'number') input.value = ''; } };
+  return { el: wrap, input, get, raw: () => input.value, rawDefault, reset: () => { input.value = rawDefault; if (input.value !== rawDefault && f.type !== 'number') input.value = ''; } };
 }
 
 // Better Boosted Maps: rules of one map, each for one equipment and its stats. With rules, only a matching boost is farmed.
 // What a rule leaves at Default is left out of it.
-function equipRulesControl(f, start) {
+function equipRulesControl(f, start, item) {
   const wrap = mk('div');
   const list = mk('div');
   let rules = [];
@@ -1603,6 +1624,7 @@ function equipRulesControl(f, start) {
       { k: 'autoRefillStamina', type: 'tri', label: 'Auto-refill Stamina' }
     ].map((p) => [p.k, detailControl(p, null, p.k === 'name' ? (rule.equipmentNames || [])[0] : rule[p.k], '')]);
     const ctl = Object.fromEntries(parts);
+    if (f.setupTeams && item) setTeams(ctl.setupMethod.input, f.setupTeams[item.id]);
     const own = Array.isArray(rule.equipmentStats) ? rule.equipmentStats : [rule.equipmentStat || 'all'];
     const stats = ['ad', 'ap', 'hp'].map((stat) => [stat, detailControl({ type: 'bool', label: stat.toUpperCase() }, null, own.includes('all') || own.includes(stat), true)]);
     const remove = mk('button', { type: 'button', className: 'danger', textContent: 'Remove rule' });
@@ -1642,6 +1664,18 @@ function buildDetail(detail, item, existing, onEntry) {
   const ctrls = (detail.fields || []).map((f) => detailControl(f, item, base ? base[f.k] : undefined, defaults[f.k]));
   const el = mk('div', { className: 'mod-detail' });
   ctrls.forEach((c) => el.append(c.el));
+  const teamSyncs = [];
+  (detail.fields || []).forEach((f, i) => {
+    if (!f.setupTeams || f.type !== 'select') return;
+    if (!f.mapFrom) { if (item) setTeams(ctrls[i].input, f.setupTeams[item.id]); return; }
+    const map = ctrls[detail.fields.findIndex((x) => x.k === f.mapFrom)];
+    if (!map) return;
+    const sync = (fallback) => setTeams(ctrls[i].input, f.setupTeams[map.raw()], fallback);
+    sync();
+    // On the select itself, so it runs before recompute() below reads the fields
+    ['input', 'change'].forEach((type) => map.input.addEventListener(type, () => sync(ctrls[i].rawDefault)));
+    teamSyncs.push(() => sync(ctrls[i].rawDefault));
+  });
   let entry = base;
   const recompute = () => {
     const fields = detail.fields || [];
@@ -1661,7 +1695,7 @@ function buildDetail(detail, item, existing, onEntry) {
   el.addEventListener('change', recompute);
   if (detail.resettable !== false) {
     const reset = mk('button', { type: 'button', className: 'danger', textContent: 'Reset' });
-    reset.addEventListener('click', () => { ctrls.forEach((c) => c.reset()); recompute(); el.dispatchEvent(new Event('change', { bubbles: true })); });
+    reset.addEventListener('click', () => { ctrls.forEach((c) => c.reset()); teamSyncs.forEach((sync) => sync()); recompute(); el.dispatchEvent(new Event('change', { bubbles: true })); });
     el.append(reset);
   }
   return { el, entry: () => entry, set: () => (detail.full ? !!entry : !!entry && ctrls.some((c) => c.raw() !== c.rawDefault)) };
@@ -2380,6 +2414,13 @@ function fillPanel(modId) {
       if (last && last.dataset.row === field.row) last.append(mk('span', { textContent: 'and' }), node);
       else { const line = mk('div', { className: 'f-line' }, mk('label', { textContent: field.row }), node); line.dataset.row = field.row; body.append(line); }
     } else body.append(node);
+  });
+  (mod.schema || []).forEach((field) => { // the Fallback setup of Boosted Maps: teams of the map chosen next to it
+    if (!field || !field.setupTeams || !field.mapFrom) return;
+    const select = $('f-' + modId + '-' + field.key), map = $('f-' + modId + '-' + field.mapFrom);
+    if (!select || !map) return;
+    setTeams(select, field.setupTeams[map.value]);
+    map.addEventListener('change', () => setTeams(select, field.setupTeams[map.value], ''));
   });
   // A heading with nothing under it (its fields were hidden, e.g. raw JSON of an older PC build) is dropped.
   body.paintTabs && body.paintTabs();
