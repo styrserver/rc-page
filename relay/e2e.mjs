@@ -1,5 +1,6 @@
 // End-to-end test of the direct link: real relay (wrangler dev), real extension engine, real page, real WebRTC in Chrome.
-//   node relay/e2e.mjs <extension folder> <wrangler.js> <chrome> [screenshot folder]
+//   node relay/e2e.mjs <extension folder> <wrangler.js> <chrome> [screenshot folder, or ''] [part]
+// part: "alerts" (notifications) or "link" (everything else). Both together cover all and can run at the same time.
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -7,9 +8,10 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { webcrypto as wc } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-const [EXT, WRANGLER, CHROME, SHOTS] = process.argv.slice(2);
+const [EXT, WRANGLER, CHROME, SHOTS, PART = 'all'] = process.argv.slice(2);
+if (!['all', 'alerts', 'link'].includes(PART)) throw new Error('unknown part: ' + PART);
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PORT = 8931, RELAY = 8932, CDP = 8933, PUSH = 8934;
+const PORT = PART === 'alerts' ? 8941 : 8931, RELAY = PORT + 1, CDP = PORT + 2, PUSH = PORT + 3;
 const PAGE = `http://localhost:${PORT}`, PC = `http://127.0.0.1:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const put = (s, a, b) => { if (s.split(a).length !== 2) throw new Error('not found once: ' + a); return s.replace(a, () => b); };
@@ -92,7 +94,7 @@ const pushServer = createServer(async (req, res) => {
   res.statusCode = pushAnswer; res.end();
 }).listen(PUSH);
 
-const relay = spawn(process.execPath, [WRANGLER, 'dev', '--port', String(RELAY), '--ip', '127.0.0.1', '--var', `EXTRA_ORIGINS:${PAGE},${PC}`, '--var', `TEST_PUSH_HOST:127.0.0.1:${PUSH}`],
+const relay = spawn(process.execPath, [WRANGLER, 'dev', '--port', String(RELAY), '--ip', '127.0.0.1', '--inspector-port', String(PORT + 4), '--persist-to', mkdtempSync(join(tmpdir(), 'rc-relay-')), '--var', `EXTRA_ORIGINS:${PAGE},${PC}`, '--var', `TEST_PUSH_HOST:127.0.0.1:${PUSH}`],
   { cwd: HERE, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' } });
 let relayLog = '';
 relay.stdout.on('data', (d) => { relayLog += d; }); relay.stderr.on('data', (d) => { relayLog += d; });
@@ -217,6 +219,7 @@ try {
   })()`);
   check('opening a live raid keeps the whole raid list', raids === '[30,"","raid",true]', raids);
 
+  if (PART !== 'link') {
   // Notifications. The headless browser has no push service, so its address is replaced by the test's.
   await cdp('Browser.grantPermissions', { origin: PAGE, permissions: ['notifications'], browserContextId: a.context });
   await a.js(`makePush = async () => (${JSON.stringify(subscription)}); toggleSettings(true)`);
@@ -255,6 +258,11 @@ try {
   await pc.js(`raids.live.push({ n: 'Picked Raid', x: Date.now() + 9e6 }, { n: 'Own Raid', x: Date.now() + 9e6 })`);
   await sleep(1000);
   check('raid: own list', pushed.length === 1 && pushed[0].n === 'Own Raid', JSON.stringify(pushed)); pushed.length = 0;
+  await pc.js(`raids.live = []`); await sleep(500);
+  await a.js(`document.querySelector('#alertRaids [data-id="Picked Raid"]').click()`);
+  await until('both saved', () => pc.js(`JSON.parse(localStorage.superModLink).phones[0].alerts.raids.length === 2`));
+  await pc.js(`raids.live = [{ n: 'Picked Raid', x: Date.now() + 9e5 }, { n: 'Own Raid', x: Date.now() + 6e5 }]`); await sleep(1000);
+  check('raids with different ends: each with its own', pushed.length === 1 && pushed[0].r?.length === 2 && pushed[0].r.every((r) => r[1] > Date.now()) && pushed[0].r[0][1] - pushed[0].r[1][1] > 2e5 && pushed[0].ttl > 800 && pushed[0].ttl <= 900, JSON.stringify(pushed)); pushed.length = 0;
   await pc.js(`player.staminaWillBeFullAt = Date.now() + 60000`); await sleep(500);
   await pc.js(`player.staminaWillBeFullAt = Date.now() - 1000`); await sleep(700);
   check('stamina filled by a potion: no notification', !pushed.length, JSON.stringify(pushed));
@@ -298,17 +306,48 @@ try {
 
   check('service worker registers under the page rules', await a.js(`navigator.serviceWorker.register('sw.js', { scope: './' }).then(() => navigator.serviceWorker.ready).then((r) => !!r.active)`));
   // Headless Chrome delivers no push events, so the worker's own handlers are called here.
-  const handlers = {}, shown = [], opened = [];
-  new Function('self', sw)({ addEventListener: (k, f) => { handlers[k] = f; }, registration: { showNotification: async (title, o) => shown.push(title + '|' + o.body + (o.tag && !o.renotify ? ' SILENT' : '')) },
-    clients: { matchAll: async () => [], openWindow: async (u) => opened.push(u) } });
-  for (const text of ['{"e":"shiny","n":"Rat $&","lang":"en"}', '{"e":"stamina","lang":"pt"}', '{"e":"constructor"}', 'not json', 'null', '{"e":"shiny","n":""}', `{"e":"raid","n":"Rats","x":${Date.now()}}`, '{"e":"raid","n":"Rats"}', '{"e":"bought","c":15,"n":"1/5"}']) handlers.push({ data: { json: () => JSON.parse(text) }, waitUntil() {} });
-  handlers.notificationclick({ notification: { close() {} }, waitUntil() {} });
-  await sleep(50);
-  check('service worker shows a text for every push and opens the page', shown[0] === 'Shiny drop!|You got a shiny Rat $&.' && /^Stamina cheia/.test(shown[1]) && shown.length === 9 && shown[8] === 'Stamina potion bought|15 Beast Coins spent. Bought in 24 hours: 1/5.' && !shown.join().includes('SILENT') && shown[5] === 'Shiny drop!|Check your creatures.' && /\|Rats, ends \d+:\d\d/.test(shown[6]) && shown[7] === 'Raid started|Rats' && shown.slice(2, 5).every((t) => /^SuperMods Remote/.test(t)) && opened.length === 1, shown.join(' / '));
+  const handlers = {}, opened = [], posted = []; let cards = [], windows = [];
+  new Function('self', sw)({ addEventListener: (k, f) => { handlers[k] = f; }, registration: {
+    getNotifications: async ({ tag }) => cards.filter((c) => c.tag === tag),
+    showNotification: async (title, o) => { cards = [...cards.filter((c) => c.tag !== o.tag), { title, ...o }]; }
+  }, clients: { matchAll: async () => windows, openWindow: async (u) => opened.push(u) } });
+  const show = async (...texts) => { // each text is one push; returns what is then on screen
+    const waits = [];
+    for (const text of texts) handlers.push({ data: { json: () => JSON.parse(typeof text === 'string' ? text : JSON.stringify(text)) }, waitUntil: (p) => waits.push(p) });
+    await Promise.all(waits);
+    const out = cards.map((c) => c.title + '|' + c.body + (c.renotify ? '' : ' SILENT')).join(' / '); return out;
+  };
+  const shows = async (name, pushes, want) => { cards = []; const out = await show(...pushes); check('sw: ' + name, want instanceof RegExp ? want.test(out) : out === want, out); };
+  const soon = Date.now() + 6e5, later = Date.now() + 9e5;
+  await shows('one shiny', [{ e: 'shiny', n: 'Rat $&' }], 'Shiny Rat $&|New drop');
+  await shows('shinies share one notification', [{ e: 'shiny', n: 'Rat' }, { e: 'shiny', n: '' }, { e: 'shiny', n: 'Wasp, Dragon' }], '4 shiny drops|Wasp, Dragon, Rat');
+  await shows('shiny without a name', [{ e: 'shiny', n: '' }], 'Shiny drop|Check your creatures');
+  await shows('one raid with its end', [{ e: 'raid', n: 'Rats', x: soon, r: [['Rats', soon]] }], /^Raid: Rats\|Ends (\w+ )?\d+:\d\d( [AP]M)?$/);
+  await shows('raid without an end', [{ e: 'raid', n: 'Rats', r: [['Rats', null]] }], 'Raid: Rats|Started');
+  await shows('raids: merged, soonest end first', [{ e: 'raid', n: 'Rats', r: [['Rats', later]] }, { e: 'raid', n: 'Orcs', r: [['Orcs', soon]] }], /^2 raids started\|Orcs [^,]*\d+:\d\d[^,]*, Rats [^,]*\d+:\d\d[^,]*$/);
+  await shows('raids: an ended one drops out', [{ e: 'raid', n: 'Rats', r: [['Rats', Date.now() - 1]] }, { e: 'raid', n: 'Orcs', r: [['Orcs', soon]] }], /^Raid: Orcs\|Ends /);
+  await shows('raids from an older PC build', [{ e: 'raid', n: 'Rats, Orcs' }], '2 raids started|Rats, Orcs');
+  await shows('both bags', [{ e: 'bag-creature' }, { e: 'bag-equipment' }, { e: 'bag-creature' }], 'Creature and equipment bags full|Make room for new drops');
+  await shows('same bag twice', [{ e: 'bag-creature' }, { e: 'bag-creature' }], 'Creature bag full|Make room for new drops');
+  await shows('buying shares one notification', [{ e: 'bought', c: 15, n: '1/5' }, { e: 'buy-failed' }, { e: 'buy-price', c: 20 }], 'Auto-buy off: new price|Potion cost 20 Beast Coins');
+  await shows('bought', [{ e: 'bought', c: 15, n: '1/5' }], 'Potion bought: 15 Beast Coins|1/5 in 24 hours');
+  await shows('Portuguese', [{ e: 'stamina', lang: 'pt' }], 'Stamina cheia|A stamina nova está sendo perdida');
+  for (const bad of ['{"e":"constructor"}', 'not json', 'null', '{"e":"raid-many-x"}']) await shows('unknown push ' + bad, [bad], 'SuperMods Remote|Something happened in your game.');
+  const tap = async (data) => { let wait; handlers.notificationclick({ notification: { close() {}, data }, waitUntil: (p) => { wait = p; } }); await wait; };
+  await tap({ e: 'raid' }); await tap({ e: 'stamina' }); await tap(null);
+  windows = [{ focus: async () => posted.push('focus'), postMessage: (m) => posted.push(m.open) }];
+  await tap({ e: 'raid' }); await tap({ e: 'shiny' });
+  check('sw: a raid opens the Raid tab, the rest the page', opened.join() === './#raid,./,./' && posted.join() === 'raid,focus,focus', opened + ' ' + posted);
   await a.js(`document.querySelector('#setIcon [data-icon=codex]').click()`);
   check('picked icon is used everywhere and kept for notifications', await until('icon', () => a.js(`idb('readonly', (s) => s.get('icon')).then((v) => v === 'codex' && JSON.parse(localStorage.rcPagePrefs).icon === 'codex' && document.querySelector('link[rel=manifest]').href.endsWith('/icons/codex.webmanifest') && [...document.querySelectorAll('.app-icon, .tab[data-tab=home] img')].every((i) => i.src.endsWith('/icons/codex-32.png')))`)));
   await a.js('toggleSettings(false)');
+  await a.js(`selectTab('home'); navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { open: 'raid' } }))`);
+  check('tapped raid, page open: Raid tab', await a.js(`activeTab === 'raid'`));
+  await a.go('about:blank'); await a.go(PAGE + '/rc-page/#raid');
+  check('tapped raid, page closed: opens on the Raid tab, clean address', await online(a) && await a.js(`activeTab === 'raid' && $('tab-raid').offsetHeight > 0 && !location.hash`), await a.js(`activeTab + location.hash`));
+  }
 
+  if (PART !== 'alerts') {
   await a.go(PAGE + '/rc-page/');
   check('reload within 15 minutes: no new prompt', await online(a) && await a.js(`$('unlockBox').classList.contains('hidden')`));
 
@@ -410,6 +449,7 @@ try {
   await pc2.js(`(() => { const d = JSON.parse(localStorage.superModLink); d.twoStep = true; localStorage.superModLink = JSON.stringify(d); })()`);
   await b.go(PAGE + '/rc-page/');
   check('missed 2-step setup: the phone says why and its place is free', await until('told', () => b.js(`!linkOf() && /not set up in time/.test($('pairMsg').textContent)`)) && await freed(), await b.js(`$('pairMsg').textContent`));
+  }
 } catch (e) {
   check('test ran to the end', false, e.stack);
 } finally {

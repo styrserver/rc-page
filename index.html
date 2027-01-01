@@ -431,7 +431,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.11.1';
+const PAGE_VERSION = '2.12.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -3302,6 +3302,11 @@ document.addEventListener('touchend', (e) => {
 // A private link carries the code after "#": fill it in, then drop it from the address bar and history.
 const pairHash = /^#pair=([0-9A-Za-z-]{16,24})$/.exec(location.hash);
 if (pairHash) { $('pairCode').value = pairHash[1]; history.replaceState(null, '', location.pathname + location.search); }
+// A tapped raid notification (sw.js) opens the Raid tab, in this page or in a new one through "#raid".
+function openFromNotification() { toggleSettings(false); selectTab('raid'); }
+const raidHash = location.hash === '#raid';
+if (raidHash) history.replaceState(null, '', location.pathname + location.search);
+if (canPush) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.open === 'raid' && linkOf()) openFromNotification(); });
 // Left by the old sign-in, which this page no longer has.
 ['rcPageRefreshToken', 'rcPageDevice', 'rcPageDevices'].forEach((k) => localStorage.removeItem(k));
 document.querySelectorAll('.settings-btn').forEach((b) => b.addEventListener('click', () => toggleSettings(true)));
@@ -3327,7 +3332,7 @@ keepAwake();
 applyLanguage();
 // Inside another site's frame a tap could be tricked: show nothing there.
 if (window.top !== window) document.body.textContent = 'SuperMods Remote';
-else if (linkOf()) enterApp(); else showScreen('pair');
+else if (linkOf()) { enterApp(); if (raidHash) openFromNotification(); } else showScreen('pair');
 </script>
 </body>
 </html>
