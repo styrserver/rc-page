@@ -424,7 +424,7 @@ try {
   check('a new phone gets a new relay room', /^[0-9a-f]{32}$/.test(oldRoom) && /^[0-9a-f]{32}$/.test(await roomOf()) && await roomOf() !== oldRoom);
   const framed = await b.js(`new Promise((r) => { const f = document.createElement('iframe'); f.src = location.pathname + '?framed'; f.onload = () => r(f.contentDocument.body.children.length); document.body.append(f); setTimeout(() => r('no load'), 4000); })`);
   check('the page shows nothing inside a frame', framed === 0 || framed === 'no load', String(framed));
-  await b.js(`window.confirm = () => true; $('logoutBtn').click()`);
+  await b.js(`$('logoutBtn').click(); document.querySelector('.ask .danger').click()`);
   check('after unpairing: pair screen, no controls', await controls(b) === '' && await b.js(`$('pairBox').offsetHeight > 0 && currentState === null`));
   check('Unpair on the phone removes it from the PC', await until('gone', async () => (await info(pc2)).phones.length === 0));
 

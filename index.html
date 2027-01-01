@@ -268,6 +268,12 @@
   #setIcon img { width: 100%; max-width: 64px; height: auto; image-rendering: pixelated; }
   body.settings-open #stick, body.settings-open #gate, body.settings-open #app, body.settings-open #dock { display: none; }
   #gate .status { margin-top: 10px; padding: 8px; }
+  /* Questions, in the game's window look */
+  .ask { width: min(360px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); padding: 10px; overflow: auto; color: var(--text); border: 1px solid #0c0c0c; border-image: url(https://bestiaryarena.com/_next/static/media/1-frame.f1ab7b00.png) 1/1px/0 repeat; background: #2f2f2f url(https://bestiaryarena.com/_next/static/media/background-regular.b0337118.png); }
+  .ask::backdrop { background: rgba(0, 0, 0, .7); }
+  .ask p { margin: 0 0 10px; }
+  .ask .row { display: flex; gap: 8px; }
+  .ask .row button { flex: 1 1 0; min-height: 44px; }
 </style>
 </head>
 <body>
@@ -431,7 +437,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.12.0';
+const PAGE_VERSION = '2.12.1';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -624,6 +630,8 @@ const PT = {
   'This phone stopped accepting notifications. Turn them on again.': 'Este celular parou de aceitar notificações. Ligue-as de novo.',
   'There is no account: this phone is paired with your PC. Turn 2-step verification on or off on the PC, in Mod Settings, Remote.': 'Não existe conta: este celular está pareado com seu PC. Ligue ou desligue a verificação em duas etapas no PC, em Mod Settings, Remoto.',
   'Unpair this phone': 'Desparear este celular',
+  'Unpair': 'Desparear',
+  'Cancel': 'Cancelar',
   'Log': 'Log',
   'Copy log': 'Copiar log',
   'Copied': 'Copiado',
@@ -2565,7 +2573,9 @@ function riskyChanges(mod, config) {
   return [...new Set(out)];
 }
 
-function applyMod(modId) {
+// `agreed`: the warnings the player said yes to. The PC can send news while the question is open, so everything is
+// checked again after the answer, and other warnings are asked again.
+function applyMod(modId, agreed) {
   const mod = modConfigs && modConfigs[modId];
   if (!mod) return;
   if (pending) { queuedMod = modId; return; } // sent when the PC has answered
@@ -2592,7 +2602,13 @@ function applyMod(modId) {
   }
   if (JSON.stringify(config).length > 55000) { modMessage(modId, 'Config too large to send', 'bad'); return; }
   const warnings = riskyChanges(mod, full);
-  if (warnings.length && !window.confirm(tr(warnings.join('\n\n') + '\n\nApply to the PC?'))) { modMessage(modId, 'Cancelled, nothing was sent.', 'dim'); return; }
+  if (warnings.length && !sameJson(JSON.stringify(warnings), JSON.stringify(agreed || []))) {
+    askUser([...warnings, 'Apply to the PC?'], 'Apply to PC', 'primary').then((yes) => {
+      if (yes) applyMod(modId, warnings);
+      else modMessage(modId, 'Cancelled, nothing was sent.', 'dim');
+    });
+    return;
+  }
   modPanel(modId).querySelector('[data-role="msg"]').className = 'status hidden';
   sendCommand('setConfig', { mod: modId, config }, { mod: modId, form });
 }
@@ -3158,8 +3174,26 @@ $('pairCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('pai
 /* ---------- session ---------- */
 // 'pair': no PC yet. 'lock': paired, but the PC has not let this phone in (connecting, 2-step, PC off). 'app': the controls.
 let screen = '';
+// A question in the page itself. Resolves true on `okLabel`; false on Cancel, Escape or back, a change of screen, or when one is open already.
+let askBox = null;
+function askUser(lines, okLabel, okClass) {
+  if (askBox) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const cancel = mk('button', { type: 'button', textContent: 'Cancel', autofocus: true });
+    const ok = mk('button', { type: 'button', className: okClass, textContent: okLabel });
+    const text = mk('div', { id: 'askText' }, ...lines.map((line) => mk('p', { textContent: line })));
+    const box = askBox = mk('dialog', { className: 'ask' }, text, mk('div', { className: 'row' }, cancel, ok));
+    box.setAttribute('aria-labelledby', 'askText');
+    cancel.addEventListener('click', () => box.close());
+    ok.addEventListener('click', () => box.close('ok'));
+    box.addEventListener('close', () => { askBox = null; box.remove(); resolve(box.returnValue === 'ok'); });
+    document.body.append(box);
+    box.showModal();
+  });
+}
 function showScreen(name) {
   if (name === screen) return;
+  if (askBox) askBox.close();
   if (screen === 'app') tabScroll[activeTab] = window.scrollY;
   screen = name;
   const app = name === 'app';
@@ -3230,7 +3264,9 @@ function enterApp() {
 }
 
 $('logoutBtn').addEventListener('click', () => {
-  if (window.confirm(tr('Unpair this phone? You need a new code from the PC to use it again.'))) { unpair(); toggleSettings(false); }
+  askUser(['Unpair this phone? You need a new code from the PC to use it again.'], 'Unpair', 'danger').then((yes) => {
+    if (yes) { unpair(); toggleSettings(false); }
+  });
 });
 $('autoBtn').addEventListener('click', () => {
   const next = $('autoBtn').dataset.next;
