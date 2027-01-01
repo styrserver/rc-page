@@ -206,6 +206,13 @@ try {
   await a.js(`$('unlockBtn').click()`);
   check('connects after 2-step setup', await online(a), await a.js(`$('conn').textContent + ' / ' + $('unlockMsg').textContent`));
   check('controls appear once let in', /app.*dock/.test(await controls(a)) && await a.js(`$('gate').offsetHeight === 0`), await controls(a));
+  const shown = () => a.js(`$('walletBox').classList.contains('hidden') ? '' : [...document.querySelectorAll('#wallet .stat-row')].map((r) => r.textContent).join()`);
+  check('no balances from the PC: no account box', await shown() === '');
+  await pc.js(`Object.assign(player, { gold: 1234567, coin: 4, dust: 3, monsters: [{}, {}], equips: new Array(40).fill({}), inventory: {} }); 0`);
+  check('balances appear', await until('wallet', async () => (await shown()).startsWith('Gold1,234,567,Beast Coins4,Dust3,')), await shown());
+  check('a full bag is red, one with room is not', await a.js(`[...document.querySelectorAll('#wallet b.bad')].map((b) => b.textContent).join()`) === '40/40', await shown());
+  await a.js(`window.stateBefore = currentState`); await pc.js(`player.gold = 9`);
+  check('a changed balance arrives without the whole state', await until('gold', async () => (await shown()).startsWith('Gold9,')) && await a.js(`currentState === stateBefore`));
   check('large state arrives whole', await a.js(`JSON.parse(currentState.configsJson).demo.config.big.length === 200000`));
   await a.js(`sendCommand('setConfig', { mod: 'demo', config: {} })`);
   check('command runs once and is confirmed', await until('confirm', () => a.js(`!pending && /applied/.test($('cmdMsg').textContent)`)) && await pc.js('applied') === 1);
@@ -425,7 +432,7 @@ try {
   const framed = await b.js(`new Promise((r) => { const f = document.createElement('iframe'); f.src = location.pathname + '?framed'; f.onload = () => r(f.contentDocument.body.children.length); document.body.append(f); setTimeout(() => r('no load'), 4000); })`);
   check('the page shows nothing inside a frame', framed === 0 || framed === 'no load', String(framed));
   await b.js(`$('logoutBtn').click(); document.querySelector('.ask .danger').click()`);
-  check('after unpairing: pair screen, no controls', await controls(b) === '' && await b.js(`$('pairBox').offsetHeight > 0 && currentState === null`));
+  check('after unpairing: pair screen, no controls', await until('pair screen', () => b.js(`$('pairBox').offsetHeight > 0 && currentState === null`)) && await controls(b) === '');
   check('Unpair on the phone removes it from the PC', await until('gone', async () => (await info(pc2)).phones.length === 0));
 
   // Paired with 2-step off, switched on after the setup window has passed.

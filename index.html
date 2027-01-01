@@ -113,6 +113,11 @@
   .stat-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid #262626; }
   .stat-row b { font-weight: normal; color: var(--bright); text-align: right; }
   /* Gauge, as the loot luck meter on the PC */
+  #wallet { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); column-gap: 12px; }
+  #wallet .stat-row { align-items: center; gap: 5px; }
+  #wallet img { width: 16px; height: 16px; object-fit: contain; image-rendering: pixelated; flex: none; }
+  #wallet span { flex: 1; }
+  #wallet b.bad { color: var(--red); }
   .gauge { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
   .gauge-bar { position: relative; flex: 1; height: 12px; border: 1px solid #000; background: linear-gradient(to right, #e03c3c, #f0c830, #3cc850); }
   .gauge-bar.off { opacity: .35; }
@@ -323,6 +328,7 @@
 
   <div id="app" class="hidden">
     <div id="tab-home">
+    <section id="walletBox" class="hidden"><h2>Your account</h2><div id="wallet"></div></section>
     <section id="runBox" class="hidden"><h2>Running now</h2><div id="runState" class="status ok"></div></section>
     <section>
       <h2>Raid Hunter</h2>
@@ -437,7 +443,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.12.3';
+const PAGE_VERSION = '2.13.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -646,6 +652,10 @@ const PT = {
   'ending': 'terminando',
   'Open': 'Abrir',
   'Home': 'Início',
+  'Your account': 'Sua conta',
+  'Shards': 'Fragmentos',
+  'Stamina potions': 'Poções',
+  'Bestiary': 'Bestiário',
   'Raids': 'Raids',
   'Daycare': 'Creche',
   'Reset': 'Redefinir',
@@ -998,6 +1008,23 @@ function agoText(at) {
 function ageText(s) {
   if (lastPresence && typeof lastPresence.at === 'number') return 'PC last seen ' + agoText(lastPresence.at) + ' ago';
   return s.updatedAt ? 'PC last reported ' + agoText(s.updatedAt) + ' ago' : '';
+}
+
+// The player's balances, sent by the PC as they change: { gold, coin, .., creatures: [used, slots] }. An older extension sends none.
+const WALLET = [['gold', 'Gold', 'goldpile'], ['coin', 'Beast Coins', 'beastcoin'], ['dust', 'Dust', 'dust'], ['shards', 'Shards', 'shards'],
+  ['marks', 'Hunting Marks', 'huntingmark'], ['stamina', 'Stamina', 'stamina'], ['potions', 'Stamina potions', 'stamina5'], ['chests', 'Exaltation Chests', 'exaltation-chest'],
+  ['creatures', 'Bestiary', 'creature'], ['equips', 'Arsenal', 'equips']];
+function renderWallet(wallet) {
+  const known = (v) => [].concat(v).every(Number.isFinite);
+  const rows = WALLET.filter(([key]) => wallet && wallet[key] !== undefined && known(wallet[key]));
+  $('walletBox').classList.toggle('hidden', !rows.length);
+  $('wallet').replaceChildren(...rows.map(([key, label, icon]) => {
+    const full = (key === 'creatures' || key === 'equips') && wallet[key][0] >= wallet[key][1];
+    const row = statRow(label, [].concat(wallet[key]).map(exactNum).join('/'));
+    row.prepend(mk('img', { alt: '', src: GAME_ICONS + icon + '.png' }));
+    if (full) row.querySelector('b').className = 'bad';
+    return row;
+  }));
 }
 
 // The mod playing the board right now. Raids are left to the Raid Hunter box; an older extension sends no `running`.
@@ -2878,6 +2905,7 @@ function onLinkMessage(m, alive) {
   alive();
   if (m.t === 'ready') {
     pcAlerts = null; // an older PC build never sends them
+    renderWallet(null); // nor these
     plog('link: ready, clock difference ' + Math.round((m.now - Date.now()) / 1000) + ' s');
     clockSkew = m.now - Date.now();
     lastPresence = { id: 'link', at: m.now };
@@ -2890,6 +2918,8 @@ function onLinkMessage(m, alive) {
     lastPresence = { id: 'link', at: m.now };
   } else if (m.t === 'alerts') {
     onAlerts(m);
+  } else if (m.t === 'wallet') {
+    renderWallet(m.wallet);
   } else if (m.t === 'state') {
     lastPresence = { id: 'link', at: nowMs() };
     currentState = m.state;
