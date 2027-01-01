@@ -235,16 +235,17 @@ try {
   check('raid settings: only the edits are sent, then nothing is left to apply', await until('raid saved', () => pc.js('!!window.raidArgs')) && await until('clean', () => a.js('!pending && !formDirty'))
     && await pc.js('JSON.stringify(raidArgs)') === '{"edits":{"raids":{"Own Raid":{"on":true,"floor":"auto-10"}}}}', await pc.js('JSON.stringify(window.raidArgs)'));
   await a.js(`selectTab('home')`);
-  check('notifications: off at first', await a.js(`!!pcAlerts && !$('alertOn').checked && $('alertEvents').offsetHeight === 0`), await a.js(`$('alertMsg').textContent`));
+  check('notifications: off at first', await a.js(`!!pcAlerts && $('alertOn').textContent === 'All notifications: Off' && $('alertEvents').offsetHeight === 0`), await a.js(`$('alertMsg').textContent`));
   await pc.js(`battle('s0', { monsterDrop: { gameId: 1, shiny: true } })`);
   await a.js(`$('alertOn').click()`);
-  check('notifications: switched on', await until('on', () => a.js(`pcAlerts.on && $('alertEvents').offsetHeight > 0 && !$('alertOn').disabled`)), await a.js(`$('alertMsg').textContent`));
+  check('notifications: switched on', await until('on', () => a.js(`pcAlerts.on && $('alertOn').textContent === 'All notifications: On' && $('alertMsg').offsetHeight === 0 && $('alertEvents').offsetHeight > 0 && !$('alertOn').disabled`)), await a.js(`$('alertMsg').textContent`));
   await a.js(`$('alertTest').click()`);
   const test = await got('test');
   check('test notification arrives, encrypted and signed', test && test.signed === true && test.coding === 'aes128gcm' && Number(test.ttl) > 0 && test.lang === 'en', JSON.stringify(test));
   check('phone hears that the test was sent', await until('sent', () => a.js(`/Test sent/.test($('alertMsg').textContent)`)));
   await pc.js(`battle('s1', { monsterDrop: { gameId: 1, shiny: true }, monsterContainerIsFull: true }); player.staminaWillBeFullAt = Date.now() + 500; raids.live.push({ n: 'Quiet Raid', x: Date.now() + 9e6 })`);
-  await pc.js(`player.inventory = { stamina1: 1 }`); await sleep(500); await pc.js(`player.inventory = {}`);
+  // 120 stamina at most, none back yet: the map's cost decides whether one more battle is possible.
+  await pc.js(`window.cost = 5; window.BAAutomation = { getSelectedFloorStaminaCost: () => cost }; player.monsters = []; player.inventory = { stamina1: 1 }`); await sleep(500); await pc.js(`player.inventory = {}; cost = 500`);
   await sleep(1500);
   check('nothing is sent for events that are off', !pushed.length, JSON.stringify(pushed));
   await a.js(`['alertShiny', 'alertStamina', 'alertPotions', 'alertBought', 'alertBag'].forEach((id) => $(id).click()); $('alertRaid').value = 'selected'; $('alertRaid').dispatchEvent(new Event('change', { bubbles: true }))`);
@@ -275,19 +276,16 @@ try {
   check('stamina filled by a potion: no notification', !pushed.length, JSON.stringify(pushed));
   await pc.js(`player.staminaWillBeFullAt = Date.now() + 600`);
   check('stamina full: notification', (await got('stamina'))?.e === 'stamina');
-  // Two Minis and a Strong; the Automator keeps the Strong. Settings alone, then the last usable potion, then found and used again.
-  await pc.js(`player.inventory = { stamina1: 2, stamina3: 1 }; window.bestiaryAutomator = { getAllowedPotions: () => ({ stamina1: 0 }) }`); await sleep(500);
-  await pc.js(`bestiaryAutomator.getAllowedPotions = (inv) => ({ stamina1: inv.stamina1 })`); await sleep(500);
-  await pc.js(`bestiaryAutomator.getAllowedPotions = () => ({ stamina1: 0 })`); await sleep(500);
-  await pc.js(`bestiaryAutomator.getAllowedPotions = (inv) => ({ stamina1: inv.stamina1 }); player.inventory = { stamina1: 1, stamina3: 1 }`); await sleep(700);
-  check('potions left or only settings changed: no notification', !pushed.length, JSON.stringify(pushed));
-  await pc.js(`player.inventory = { stamina1: 0, stamina3: 1 }`); await sleep(700);
-  await pc.js(`player.inventory = { stamina1: 1, stamina3: 1 }`); await sleep(500);
-  await pc.js(`player.inventory = { stamina1: 0, stamina3: 1 }`); await sleep(700);
-  check('out of usable potions: one notification', pushed.length === 1 && pushed[0].e === 'potions', JSON.stringify(pushed)); pushed.length = 0;
-  await pc.js(`window.supply = 'buying'; bestiaryAutomator.getPotionSupply = () => supply; player.inventory = { stamina5: 1 }; bestiaryAutomator.getAllowedPotions = (inv) => inv`); await sleep(3500);
-  await pc.js(`player.inventory = {}`); await sleep(700);
-  check('a potion that will be bought again: not "out of potions"', !pushed.length, JSON.stringify(pushed));
+  await pc.js(`cost = 500; player.inventory = { stamina3: 1 }`); await sleep(3500);
+  check('a potion left, no stamina: no notification', !pushed.length, JSON.stringify(pushed));
+  await pc.js(`cost = 5; player.inventory = {}`); await sleep(700);
+  check('no potions, stamina for a battle: no notification', !pushed.length, JSON.stringify(pushed));
+  await pc.js(`cost = 500`); await sleep(700);
+  await pc.js(`cost = 5`); await sleep(3500);
+  await pc.js(`cost = 500`); await sleep(700);
+  check('no potions and no stamina: one notification', pushed.length === 1 && pushed[0].e === 'potions', JSON.stringify(pushed)); pushed.length = 0;
+  await pc.js(`window.supply = 'buying'; window.bestiaryAutomator = { getPotionSupply: () => supply }`); await sleep(700);
+  check('a potion that will be bought: not "out of potions"', !pushed.length, JSON.stringify(pushed));
   await pc.js(`supply = 'ended'`); await sleep(700);
   check('nothing more can be bought: "out of potions" once', pushed.length === 1 && pushed[0].e === 'potions', JSON.stringify(pushed)); pushed.length = 0;
   await pc.js(`[{ ok: true, spent: 15 }, { ok: true, spent: 20, priceChanged: true }, { ok: false, reason: 'failed' }, { ok: false, reason: 'limit' }].forEach((r) => SuperModLink.reportPurchase(r, 1, 5))`); await sleep(1000);
@@ -295,6 +293,11 @@ try {
   await pc.js(`for (let i = 0; i < 4; i++) battle('b' + i, { equipContainerIsFull: i % 2 === 0 })`);
   await sleep(800);
   check('bag full: once, even when it keeps filling up', pushed.length === 1 && pushed[0].e === 'bag-equipment', JSON.stringify(pushed)); pushed.length = 0;
+  await a.js(`$('alertOn').click()`);
+  check('switch off: no push address left on the PC', await until('off', () => a.js(`!pcAlerts.on && $('alertOn').textContent === 'All notifications: Off' && $('alertEvents').offsetHeight === 0`))
+    && await pc.js(`JSON.parse(localStorage.superModLink).phones[0].push === null`));
+  await a.js(`$('alertOn').click()`);
+  check('switch on again: the choices are kept', await until('on again', () => a.js(`pcAlerts.on && $('alertOn').textContent === 'All notifications: On' && $('alertShiny').checked`)));
   await a.js(`linkSend({ t: 'alerts', push: { endpoint: 'x', p256dh: 'AA', auth: 'AA' } })`);
   check('a damaged push address is refused', await until('dropped', () => a.js('!connected'))
     && await pc.js(`JSON.parse(localStorage.superModLink).phones[0].push.endpoint`) === subscription.endpoint);

@@ -394,7 +394,7 @@
       <h2>Notifications</h2>
       <div id="alertMsg" class="status dim"></div>
       <div id="alertForm" class="hidden">
-        <div class="check"><input id="alertOn" type="checkbox"><label for="alertOn">Notify this phone</label></div>
+        <button type="button" id="alertOn" class="switch"></button>
         <div id="alertEvents">
           <div class="check"><input id="alertShiny" type="checkbox"><label for="alertShiny">Shiny drop</label></div>
           <div class="check"><input id="alertStamina" type="checkbox"><label for="alertStamina">Stamina full</label></div>
@@ -443,7 +443,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.13.0';
+const PAGE_VERSION = '2.13.1';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -608,7 +608,7 @@ const PT = {
   'Already on your home screen? Remove it and add it again to change its icon there. On iPhone, you then pair again.': 'Já está na tela inicial? Remova e adicione de novo para trocar o ícone lá. No iPhone, pareie de novo depois.',
   'This phone': 'Este celular',
   'Notifications': 'Notificações',
-  'Notify this phone': 'Notificar este celular',
+  'All notifications': 'Todas as notificações',
   'Shiny drop': 'Drop shiny',
   'Stamina full': 'Stamina cheia',
   'Out of stamina potions': 'Sem poções de stamina',
@@ -624,8 +624,6 @@ const PT = {
   'On iPhone, add this page to the Home Screen, open it from there and pair again to get notifications.': 'No iPhone, adicione esta página à Tela de Início, abra por lá e pareie de novo para receber notificações.',
   'This browser has no notifications.': 'Este navegador não tem notificações.',
   'Notifications are blocked. Allow them for this page in the browser settings.': 'As notificações estão bloqueadas. Permita-as para esta página nas configurações do navegador.',
-  'Notifications are on.': 'As notificações estão ligadas.',
-  'Notifications are off.': 'As notificações estão desligadas.',
   'Switching on...': 'Ligando...',
   'Sending a test...': 'Enviando um teste...',
   'Test sent. It should show up in a moment.': 'Teste enviado. Deve aparecer em instantes.',
@@ -2289,13 +2287,14 @@ function buttonSelect(sel, label) {
   draw();
   return bar;
 }
+function drawSwitch(b, label, on) {
+  b.className = 'switch ' + (on ? 'primary' : 'danger');
+  b.textContent = label + ': ' + (on ? 'On' : 'Off');
+  b.setAttribute('aria-pressed', String(on));
+}
 function buttonSwitch(input, label) {
   const b = mk('button', { type: 'button' });
-  const draw = () => {
-    b.className = 'switch ' + (input.checked ? 'primary' : 'danger');
-    b.textContent = label + ': ' + (input.checked ? 'On' : 'Off');
-    b.setAttribute('aria-pressed', String(input.checked));
-  };
+  const draw = () => drawSwitch(b, label, input.checked);
   b.addEventListener('click', () => { input.checked = !input.checked; draw(); input.dispatchEvent(new Event('change', { bubbles: true })); });
   input.classList.add('hidden');
   draw();
@@ -2988,9 +2987,9 @@ function renderAlerts() {
   const noRaids = alerts.raid !== 'off' && currentState && currentState.coreActive === false;
   if (!alertBusy) {
     if (on && noRaids) show($('alertMsg'), 'Raid alerts need Raid Hunter. Enable it on the PC.', 'warn');
-    else show($('alertMsg'), on ? 'Notifications are on.' : 'Notifications are off.', on ? 'ok' : 'dim');
+    else show($('alertMsg'), '', 'hidden'); // the switch says it
   }
-  $('alertOn').checked = on;
+  drawSwitch($('alertOn'), 'All notifications', on);
   $('alertOn').disabled = alertBusy;
   $('alertEvents').classList.toggle('hidden', !on);
   $('alertShiny').checked = alerts.shiny === true;
@@ -3036,9 +3035,9 @@ $('alertEvents').addEventListener('change', (e) => {
   clearTimeout(alertSendTimer);
   alertSendTimer = setTimeout(() => { sendAlerts(); renderAlerts(); }, 300); // "Select all" changes many boxes at once
 });
-$('alertOn').addEventListener('change', async () => {
-  const on = $('alertOn').checked;
-  if (!on) {
+$('alertOn').addEventListener('click', async () => {
+  if (!pcAlerts) return;
+  if (pcAlerts.on) {
     sendAlerts({ push: null });
     dropPush().catch((e) => plog('notifications: ' + e.name));
     return;
