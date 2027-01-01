@@ -1,6 +1,6 @@
 // Shows the notifications a paired PC sends while the page is closed. It caches nothing.
-// Event kinds come from pushTo() in the extension's content/client.js. The title alone should tell the news: a closed
-// notification shows little more. {n} is names or a count, {k} how many, {t} when the raid ends, {c} Beast Coins.
+// Event kinds come from pushTo() in the extension's content/client.js. Each is [news, detail or '']: every notification has the
+// app's name as its title, the news on the first line below and the detail on the next. {n} is names or a count, {k} how many, {t} when the raid ends, {c} Beast Coins.
 const TEXTS = {
   en: {
     test: ['Notifications work', ''],
@@ -17,7 +17,7 @@ const TEXTS = {
     'bag-creature': ['Creature bag full', ''],
     'bag-equipment': ['Equipment bag full', ''],
     'bag-both': ['Both bags full', ''],
-    other: ['SuperMods Remote', 'Something happened in your game.']
+    other: ['Something happened in your game', '']
   },
   pt: {
     test: ['Notificações funcionando', ''],
@@ -34,7 +34,7 @@ const TEXTS = {
     'bag-creature': ['Bolsa de criaturas cheia', ''],
     'bag-equipment': ['Bolsa de equipamentos cheia', ''],
     'bag-both': ['Bolsas cheias', ''],
-    other: ['SuperMods Remote', 'Algo aconteceu no seu jogo.']
+    other: ['Algo aconteceu no seu jogo', '']
   }
 };
 // One notification per group: the newest replaces the one before it. Other kinds are a group of their own.
@@ -81,9 +81,9 @@ async function notify(data) {
   } else if (tag === 'bag' && old.e && old.e !== kind) kind = keep.e = 'bag-both';
   const known = typeof kind === 'string' && Object.prototype.hasOwnProperty.call(texts, kind);
   const values = { n: () => n.slice(0, 300), k: () => String(k), t: () => clock(until, lang), c: () => String(Number(data.c) || 0) };
-  const [title, body] = texts[known ? kind : 'other'].map((text) => text.replace(/\{([nktc])\}/g, (_, key) => values[key]()));
+  const lines = texts[known ? kind : 'other'].map((text) => text.replace(/\{([nktc])\}/g, (_, key) => values[key]()));
   // badge: Android's status bar; renotify: it still makes a sound when it replaces an old one.
-  await self.registration.showNotification(title, { body, tag, renotify: true, data: keep, badge: 'icons/badge-96.png', icon: 'icons/' + await pickedIcon() + '-192.png' });
+  await self.registration.showNotification('SuperMods Remote', { body: lines.filter(Boolean).join('\n'), tag, renotify: true, data: keep, badge: 'icons/badge-96.png', icon: 'icons/' + await pickedIcon() + '-192.png' });
 }
 // Browsers require a visible notification for every push, so an unreadable one still shows something.
 let last = Promise.resolve(); // one after the other: each looks at what the one before it shows
