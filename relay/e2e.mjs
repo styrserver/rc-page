@@ -236,8 +236,8 @@ try {
   await pc.js(`player.inventory = { stamina1: 1 }`); await sleep(500); await pc.js(`player.inventory = {}`);
   await sleep(1500);
   check('nothing is sent for events that are off', !pushed.length, JSON.stringify(pushed));
-  await a.js(`['alertShiny', 'alertStamina', 'alertPotions', 'alertBag'].forEach((id) => $(id).click()); $('alertRaid').value = 'selected'; $('alertRaid').dispatchEvent(new Event('change', { bubbles: true }))`);
-  await until('saved', () => pc.js(`(() => { const p = JSON.parse(localStorage.superModLink).phones[0].alerts; return p && p.shiny && p.bag && p.stamina && p.potions && p.raid === 'selected'; })()`));
+  await a.js(`['alertShiny', 'alertStamina', 'alertPotions', 'alertBought', 'alertBag'].forEach((id) => $(id).click()); $('alertRaid').value = 'selected'; $('alertRaid').dispatchEvent(new Event('change', { bubbles: true }))`);
+  await until('saved', () => pc.js(`(() => { const p = JSON.parse(localStorage.superModLink).phones[0].alerts; return p && p.shiny && p.bag && p.stamina && p.potions && p.bought && p.raid === 'selected'; })()`));
   await pc.js(`battle('s2', { monsterDrop: { gameId: 1, shiny: false } }); battle('s3', { monsterDrop: { gameId: 1, shiny: true } })`);
   await sleep(800);
   check('shiny drop: one notification with the name', pushed.length === 1 && pushed[0].e === 'shiny' && pushed[0].n === 'Rat', JSON.stringify(pushed)); pushed.length = 0;
@@ -269,6 +269,13 @@ try {
   await pc.js(`player.inventory = { stamina1: 1, stamina3: 1 }`); await sleep(500);
   await pc.js(`player.inventory = { stamina1: 0, stamina3: 1 }`); await sleep(700);
   check('out of usable potions: one notification', pushed.length === 1 && pushed[0].e === 'potions', JSON.stringify(pushed)); pushed.length = 0;
+  await pc.js(`window.supply = 'buying'; bestiaryAutomator.getPotionSupply = () => supply; player.inventory = { stamina5: 1 }; bestiaryAutomator.getAllowedPotions = (inv) => inv`); await sleep(3500);
+  await pc.js(`player.inventory = {}`); await sleep(700);
+  check('a potion that will be bought again: not "out of potions"', !pushed.length, JSON.stringify(pushed));
+  await pc.js(`supply = 'ended'`); await sleep(700);
+  check('nothing more can be bought: "out of potions" once', pushed.length === 1 && pushed[0].e === 'potions', JSON.stringify(pushed)); pushed.length = 0;
+  await pc.js(`[{ ok: true, spent: 15 }, { ok: true, spent: 20, priceChanged: true }, { ok: false, reason: 'failed' }, { ok: false, reason: 'limit' }].forEach((r) => SuperModLink.reportPurchase(r, 1, 5))`); await sleep(1000);
+  check('purchases: bought, new price, failed', pushed.length === 3 && pushed.some((p) => p.e === 'bought' && p.c === 15 && p.n === '1/5') && pushed.some((p) => p.e === 'buy-price' && p.c === 20) && pushed.some((p) => p.e === 'buy-failed'), JSON.stringify(pushed)); pushed.length = 0;
   await pc.js(`for (let i = 0; i < 4; i++) battle('b' + i, { equipContainerIsFull: i % 2 === 0 })`);
   await sleep(800);
   check('bag full: once, even when it keeps filling up', pushed.length === 1 && pushed[0].e === 'bag-equipment', JSON.stringify(pushed)); pushed.length = 0;
@@ -293,10 +300,10 @@ try {
   const handlers = {}, shown = [], opened = [];
   new Function('self', sw)({ addEventListener: (k, f) => { handlers[k] = f; }, registration: { showNotification: async (title, o) => shown.push(title + '|' + o.body + (o.tag && !o.renotify ? ' SILENT' : '')) },
     clients: { matchAll: async () => [], openWindow: async (u) => opened.push(u) } });
-  for (const text of ['{"e":"shiny","n":"Rat $&","lang":"en"}', '{"e":"stamina","lang":"pt"}', '{"e":"constructor"}', 'not json', 'null', '{"e":"shiny","n":""}', `{"e":"raid","n":"Rats","x":${Date.now()}}`, '{"e":"raid","n":"Rats"}']) handlers.push({ data: { json: () => JSON.parse(text) }, waitUntil() {} });
+  for (const text of ['{"e":"shiny","n":"Rat $&","lang":"en"}', '{"e":"stamina","lang":"pt"}', '{"e":"constructor"}', 'not json', 'null', '{"e":"shiny","n":""}', `{"e":"raid","n":"Rats","x":${Date.now()}}`, '{"e":"raid","n":"Rats"}', '{"e":"bought","c":15,"n":"1/5"}']) handlers.push({ data: { json: () => JSON.parse(text) }, waitUntil() {} });
   handlers.notificationclick({ notification: { close() {} }, waitUntil() {} });
   await sleep(50);
-  check('service worker shows a text for every push and opens the page', shown[0] === 'Shiny drop!|You got a shiny Rat $&.' && /^Stamina cheia/.test(shown[1]) && shown.length === 8 && !shown.join().includes('SILENT') && shown[5] === 'Shiny drop!|Check your creatures.' && /\|Rats, ends \d+:\d\d/.test(shown[6]) && shown[7] === 'Raid started|Rats' && shown.slice(2, 5).every((t) => /^SuperMods Remote/.test(t)) && opened.length === 1, shown.join(' / '));
+  check('service worker shows a text for every push and opens the page', shown[0] === 'Shiny drop!|You got a shiny Rat $&.' && /^Stamina cheia/.test(shown[1]) && shown.length === 9 && shown[8] === 'Stamina potion bought|15 Beast Coins spent. Bought in 24 hours: 1/5.' && !shown.join().includes('SILENT') && shown[5] === 'Shiny drop!|Check your creatures.' && /\|Rats, ends \d+:\d\d/.test(shown[6]) && shown[7] === 'Raid started|Rats' && shown.slice(2, 5).every((t) => /^SuperMods Remote/.test(t)) && opened.length === 1, shown.join(' / '));
   await a.js(`document.querySelector('#setIcon [data-icon=codex]').click()`);
   check('picked icon is used everywhere and kept for notifications', await until('icon', () => a.js(`idb('readonly', (s) => s.get('icon')).then((v) => v === 'codex' && JSON.parse(localStorage.rcPagePrefs).icon === 'codex' && document.querySelector('link[rel=manifest]').href.endsWith('/icons/codex.webmanifest') && [...document.querySelectorAll('.app-icon, .tab[data-tab=home] img')].every((i) => i.src.endsWith('/icons/codex-32.png')))`)));
   await a.js('toggleSettings(false)');

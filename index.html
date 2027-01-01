@@ -382,6 +382,7 @@
           <div class="check"><input id="alertShiny" type="checkbox"><label for="alertShiny">Shiny drop</label></div>
           <div class="check"><input id="alertStamina" type="checkbox"><label for="alertStamina">Stamina full</label></div>
           <div class="check" id="alertPotionsRow"><input id="alertPotions" type="checkbox"><label for="alertPotions">Out of stamina potions</label></div>
+          <div class="check" id="alertBoughtRow"><input id="alertBought" type="checkbox"><label for="alertBought">Stamina potion bought with Beast Coins</label></div>
           <div class="check"><input id="alertBag" type="checkbox"><label for="alertBag">Creature or equipment bag full</label></div>
           <div class="f-line"><label for="alertRaid">Raid started</label>
             <select id="alertRaid"><option value="off">Off</option><option value="selected">Selected in Raid Hunter</option><option value="list">My own list</option></select></div>
@@ -425,7 +426,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.8.0';
+const PAGE_VERSION = '2.9.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -594,6 +595,7 @@ const PT = {
   'Shiny drop': 'Drop shiny',
   'Stamina full': 'Stamina cheia',
   'Out of stamina potions': 'Sem poções de stamina',
+  'Stamina potion bought with Beast Coins': 'Poção de stamina comprada com Beast Coins',
   'Creature or equipment bag full': 'Bolsa de criaturas ou equipamentos cheia',
   'Raid started': 'Raid começou',
   'Selected in Raid Hunter': 'Selecionadas no Raid Hunter',
@@ -762,6 +764,10 @@ const PT = {
   'Auto-open Cubes': 'Abrir Cubos Automaticamente',
   'Seamless autoplay': 'Autoplay contínuo',
   'Autoplay delay (ms)': 'Atraso do autoplay (ms)',
+  'Buy with Beast Coins': 'Comprar com Beast Coins',
+  'Buy automatically when out of stamina potions': 'Comprar automaticamente quando acabarem as poções de stamina',
+  'Most potions in 24 hours': 'Máximo de poções em 24 horas',
+  'Automatic buying needs Auto-refill Stamina.': 'A compra automática precisa de Recarregar Stamina automaticamente.',
   'Auto-refill Stamina has no potion to use.': 'A recarga de Stamina não tem poção para usar.',
   'Bestiary Automator settings applied': 'configurações do Bestiary Automator aplicadas',
   'Only for this equipment': 'Somente para este equipamento',
@@ -853,6 +859,8 @@ const PT_RULES = [
   [/^(\d+) of (\d+) selected$/, '$1 de $2 selecionados'],
   [/^Limit is (\d+) selected; the rest were left off\.$/, 'O limite é $1; os demais ficaram desmarcados.'],
   [/^(\d+) min left$/, 'faltam $1 min'],
+  [/^Bought automatically in the last 24 hours: (\d+) of (\d+)$/, 'Compradas automaticamente nas últimas 24 horas: $1 de $2'],
+  [/^This spends Beast Coins, a real-money currency, without asking each time: (\d+) per potion, up to your limit in 24 hours\.$/, 'Isto gasta Beast Coins, uma moeda de dinheiro real, sem perguntar a cada vez: $1 por poção, até o seu limite em 24 horas.'],
   [/^(\d+) h left$/, 'faltam $1 h'],
   [/^Floor (\d+), Setup: (.+)$/, 'Andar $1, Configuração: $2'],
   [/^PC last seen (.+) ago$/, 'PC visto há $1'],
@@ -2511,7 +2519,7 @@ function modMessage(modId, text, cls) {
 }
 
 // A schema field can carry confirm: { text, when?, values? }. It only asks when the value actually changed from what
-// the PC reported: bool -> new value equals `when` (default true); select -> new value is in `values`;
+// the PC reported: bool -> new value equals `when` (default true); number -> raised; select -> new value is in `values`;
 // anything else (JSON lists and rules) -> any change.
 function canon(v) {
   if (Array.isArray(v)) return v.map(canon).sort((x, y) => JSON.stringify(x) < JSON.stringify(y) ? -1 : 1);
@@ -2528,6 +2536,7 @@ function riskyChanges(mod, config) {
     const before = mod.config ? mod.config[field.key] : undefined, now = config[field.key];
     let risky = false;
     if (field.type === 'bool') risky = now !== before && now === (field.confirm.when !== undefined ? field.confirm.when : true);
+    else if (field.type === 'number') risky = now > before;
     else if (field.type === 'select') risky = now !== before && Array.isArray(field.confirm.values) && field.confirm.values.includes(now);
     else if (field.type === 'split') risky = [field.key, ...(field.detail || []).map((d) => d.key).filter(Boolean)].some((key) => !sameJson(String(mod.config[key] === undefined ? '{}' : mod.config[key]), config[key]));
     else if (['json', 'namelists', 'namelist', 'entrymap'].includes(field.type)) risky = typeof now === 'string' && !sameJson(String(before === undefined ? '{}' : before), now);
@@ -2918,6 +2927,8 @@ function renderAlerts() {
   $('alertStamina').checked = alerts.stamina === true;
   $('alertPotions').checked = alerts.potions === true;
   $('alertPotionsRow').classList.toggle('hidden', typeof alerts.potions !== 'boolean'); // an older PC build does not know it
+  $('alertBought').checked = alerts.bought === true;
+  $('alertBoughtRow').classList.toggle('hidden', typeof alerts.bought !== 'boolean');
   $('alertBag').checked = alerts.bag === true;
   $('alertRaid').value = ['selected', 'list'].includes(alerts.raid) ? alerts.raid : 'off';
   renderAlertRaids();
@@ -2942,6 +2953,7 @@ function sendAlerts(extra) {
   const alerts = {
     shiny: $('alertShiny').checked, stamina: $('alertStamina').checked, bag: $('alertBag').checked, raid,
     ...(typeof pcAlerts.alerts.potions === 'boolean' && { potions: $('alertPotions').checked }),
+    ...(typeof pcAlerts.alerts.bought === 'boolean' && { bought: $('alertBought').checked }),
     raids: raid === 'list' && $('alertRaids').dataset.sig ? $('alertRaids').get() : pcAlerts.alerts.raids, lang: ptOn ? 'pt' : 'en'
   };
   pcAlerts.alerts = alerts;
