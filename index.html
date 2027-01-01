@@ -216,6 +216,9 @@
   .f-line > input[type=number] { flex: 0 0 64px; text-align: center; }
   .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 0 8px; }
   .checks .check { margin: 1px 0; }
+  .checks.lines { grid-template-columns: 1fr; }
+  .checks.lines .check label { flex: 1; }
+  .checks.lines .check input[type=number] { width: 64px; height: auto; text-align: center; }
   .seg { display: flex; gap: 2px; margin: 4px 0; }
   .seg button { flex: 1 1 0; padding: 5px 4px; }
   .switch { width: 100%; margin: 4px 0; }
@@ -428,7 +431,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.10.0';
+const PAGE_VERSION = '2.11.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -757,7 +760,9 @@ const PT = {
   'By floor': 'Por andar',
   'Gold/h': 'Ouro/h',
   'Potions to use': 'Poções a usar',
-  'Save at least': 'Guardar pelo menos',
+  'the number is how many to keep': 'o número é quantas guardar',
+  'Save at least': 'Guardar pelo menos', // PCs before 6.1.2
+  'Buy': 'Comprar',
   'Refill below': 'Refil abaixo de',
   "Use the game's Stamina Refill": 'Usar o Refil de Stamina do jogo',
   'Rewards': 'Recompensas',
@@ -881,6 +886,7 @@ const PT_RULES = [
   [/^(.+), add to the queue$/, '$1, colocar na fila'],
   [/^Settings for (.+)$/, 'Configurações de $1'],
   [/^Disenchant (AD|AP|HP)$/, 'Desencantar $1'],
+  [/^Keep (Mini|Strong|Great|Ultimate|Supreme)$/, 'Guardar $1'],
   [/^Keep genes between, from$/, 'Manter genes entre, de'],
   [/^Keep genes between, to$/, 'Manter genes entre, até'],
   [/^(.+) \(in (.+) of battles\)$/, '$1 (em $2 das batalhas)'],
@@ -2300,7 +2306,7 @@ function buildField(modId, field, config) {
       if (Number.isFinite(field.max)) input.max = String(field.max);
       input.inputMode = 'numeric';
     }
-    if (field.row) { input.setAttribute('aria-label', field.label || key); box.append(input); return box; } // fillPanel puts it on the shared line
+    if (field.row || field.beside) { input.setAttribute('aria-label', field.label || key); box.append(input); return box; } // fillPanel puts it on the shared line
     box.className = 'f-line';
     box.append(mk('label', { htmlFor: id, textContent: field.label || key }), input);
   } else if (field.type === 'boolmap') {
@@ -2427,6 +2433,9 @@ function fillPanel(modId) {
     const last = body.lastElementChild;
     if (node.classList.contains('check')) { // checkboxes in a row share a grid
       if (last && last.classList.contains('checks')) last.append(node); else body.append(mk('div', { className: 'checks' }, node));
+    } else if (field.beside && field.type === 'number') { // "[x] Mini [20]": a number on the line of its checkbox
+      const check = body.querySelector('.check[data-key="' + CSS.escape(field.beside) + '"]');
+      if (check) { check.append(node); check.parentElement.classList.add('lines'); } else body.append(node);
     } else if (field.row && field.type === 'number') { // "Genes between [80] and [100]"
       if (last && last.dataset.row === field.row) last.append(mk('span', { textContent: 'and' }), node);
       else { const line = mk('div', { className: 'f-line' }, mk('label', { textContent: field.row }), node); line.dataset.row = field.row; body.append(line); }
