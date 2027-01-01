@@ -3,39 +3,37 @@
 // notification shows little more. {n} is names or a count, {k} how many, {t} when the raid ends, {c} Beast Coins.
 const TEXTS = {
   en: {
-    test: ['Test received', 'Notifications work on this phone.'],
-    shiny: ['Shiny {n}', 'New drop'],
-    'shiny-many': ['{k} shiny drops', '{n}'],
-    'shiny-unnamed': ['Shiny drop', 'Check your creatures'],
-    raid: ['Raid: {n}', 'Started'],
-    'raid-until': ['Raid: {n}', 'Ends {t}'],
-    'raid-many': ['{k} raids started', '{n}'],
-    stamina: ['Stamina full', 'New stamina is being wasted'],
-    potions: ['Out of stamina potions', 'None left that you allow'],
-    bought: ['Potion bought: {c} Beast Coins', '{n} in 24 hours'],
-    'buy-price': ['Auto-buy off: new price', 'Potion cost {c} Beast Coins'],
-    'buy-failed': ['Auto-buy off: purchase failed', 'Reload the game before turning it on'],
-    'bag-creature': ['Creature bag full', 'Make room for new drops'],
-    'bag-equipment': ['Equipment bag full', 'Make room for new drops'],
-    'bag-both': ['Creature and equipment bags full', 'Make room for new drops'],
+    test: ['Notifications work', ''],
+    shiny: ['Shiny {n}', ''],
+    'shiny-unnamed': ['Shiny drop', ''],
+    raid: ['Raid: {n}', ''],
+    'raid-until': ['Raid: {n}', 'Until {t}'],
+    'raid-many': ['{k} raids', '{n}'],
+    stamina: ['Stamina full', ''],
+    potions: ['Out of potions', ''],
+    bought: ['Potion bought', '{c} coins, {n} used'],
+    'buy-price': ['Auto-buy off', 'New price: {c} coins'],
+    'buy-failed': ['Auto-buy off', 'Purchase failed. Reload game'],
+    'bag-creature': ['Creature bag full', ''],
+    'bag-equipment': ['Equipment bag full', ''],
+    'bag-both': ['Both bags full', ''],
     other: ['SuperMods Remote', 'Something happened in your game.']
   },
   pt: {
-    test: ['Teste recebido', 'As notificações funcionam neste celular.'],
-    shiny: ['Shiny: {n}', 'Novo drop'],
-    'shiny-many': ['{k} drops shiny', '{n}'],
-    'shiny-unnamed': ['Drop shiny', 'Veja suas criaturas'],
-    raid: ['Raid: {n}', 'Começou'],
+    test: ['Notificações funcionando', ''],
+    shiny: ['Shiny: {n}', ''],
+    'shiny-unnamed': ['Drop shiny', ''],
+    raid: ['Raid: {n}', ''],
     'raid-until': ['Raid: {n}', 'Até {t}'],
-    'raid-many': ['{k} raids começaram', '{n}'],
-    stamina: ['Stamina cheia', 'A stamina nova está sendo perdida'],
-    potions: ['Sem poções de stamina', 'Não resta nenhuma que você permita'],
-    bought: ['Poção comprada: {c} Beast Coins', '{n} em 24 horas'],
-    'buy-price': ['Compra automática desligada: novo preço', 'A poção custou {c} Beast Coins'],
-    'buy-failed': ['Compra automática desligada: falha na compra', 'Recarregue o jogo antes de ligar de novo'],
-    'bag-creature': ['Bolsa de criaturas cheia', 'Libere espaço para novos drops'],
-    'bag-equipment': ['Bolsa de equipamentos cheia', 'Libere espaço para novos drops'],
-    'bag-both': ['Bolsas de criaturas e equipamentos cheias', 'Libere espaço para novos drops'],
+    'raid-many': ['{k} raids', '{n}'],
+    stamina: ['Stamina cheia', ''],
+    potions: ['Sem poções', ''],
+    bought: ['Poção comprada', '{c} Beast Coins, {n} compras'],
+    'buy-price': ['Compra automática desligada', 'Novo preço: {c} Beast Coins'],
+    'buy-failed': ['Compra automática desligada', 'Falha na compra. Recarregue o jogo'],
+    'bag-creature': ['Bolsa de criaturas cheia', ''],
+    'bag-equipment': ['Bolsa de equipamentos cheia', ''],
+    'bag-both': ['Bolsas cheias', ''],
     other: ['SuperMods Remote', 'Algo aconteceu no seu jogo.']
   }
 };
@@ -69,9 +67,8 @@ async function notify(data) {
   let kind = data.e, n = String(data.n || ''), k = 1, until = data.x;
   if (kind === 'shiny') {
     keep.names = [...n.split(', '), ...(Array.isArray(old.names) ? old.names : [])]; // '': a drop without a name
-    k = keep.names.length;
-    n = keep.names.filter(Boolean).join(', ');
-    kind = k > 1 && n ? 'shiny-many' : n ? 'shiny' : 'shiny-unnamed';
+    n = keep.names.filter(Boolean).join(', '); // newest first
+    if (!n) kind = 'shiny-unnamed';
   } else if (kind === 'raid') {
     // r: [[name, end or null], ...]; an older PC build sends the names in n and a shared end in x.
     const fresh = Array.isArray(data.r) && data.r.some(isRaid) ? data.r.filter(isRaid) : n.split(', ').map((name) => [name, data.x]);
