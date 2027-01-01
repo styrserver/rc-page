@@ -431,7 +431,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.11.0';
+const PAGE_VERSION = '2.11.1';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -886,6 +886,7 @@ const PT_RULES = [
   [/^(.+), add to the queue$/, '$1, colocar na fila'],
   [/^Settings for (.+)$/, 'Configurações de $1'],
   [/^Disenchant (AD|AP|HP)$/, 'Desencantar $1'],
+  [/^Price: (\d+) Beast Coins per potion$/, 'Preço: $1 Beast Coins por poção'],
   [/^Keep (Mini|Strong|Great|Ultimate|Supreme)$/, 'Guardar $1'],
   [/^Keep genes between, from$/, 'Manter genes entre, de'],
   [/^Keep genes between, to$/, 'Manter genes entre, até'],
