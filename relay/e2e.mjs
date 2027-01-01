@@ -167,6 +167,7 @@ try {
   check('wrong code: the PC sees nothing', !(await info(pc)).pairing.request);
   check('wrong code: the phone does not claim the PC was reached', !await b.js(`/Press Allow/.test($('pairMsg').textContent)`), await b.js(`$('pairMsg').textContent`));
   check('wrong code: hint, and Pair works again without a reload', await until('hint', () => b.js(`/check the code/.test($('pairMsg').textContent) && !$('pairBtn').disabled`)));
+  check('pairing: how long it searches and when it stops', await b.js(`/^Searching for \\d+ s\\. Stops in 4 min \\d+ s\\.$/.test($('pairInfo').textContent)`), await b.js(`$('pairInfo').textContent`));
 
   await pair(b, code.toLowerCase());
   await until('request', async () => (await info(pc)).pairing?.request);
@@ -179,7 +180,7 @@ try {
   check('nothing stored before Allow', (await info(pc)).phones.length === 0);
   await pc.shot('pc-allow');
   await pc.js(`document.querySelector('#remote-link-no').click()`);
-  check('Deny: phone is told, nothing stored', await until('denied', () => a.js(`/refused/.test($('pairMsg').textContent)`)) && (await info(pc)).phones.length === 0);
+  check('Deny: phone is told, nothing stored', await until('denied', () => a.js(`/refused/.test($('pairMsg').textContent)`)) && (await info(pc)).phones.length === 0 && await a.js(`$('pairInfo').textContent === ''`));
 
   code = await newCode(pc);
   await a.go(`${PAGE}/rc-page/?x=1#pair=${code}`);
@@ -355,6 +356,20 @@ try {
   await a.call('WebAuthn.setUserVerified', { authenticatorId: a.auth, isUserVerified: true });
   await a.js(`$('unlockBtn').click()`);
   check('the button unlocks after that', await online(a));
+  const searching = (re) => a.js(`${re}.test($('connInfo').textContent) && $('connInfo').offsetHeight > 0`);
+  check('connected: no search text', await a.js(`$('connInfo').textContent === ''`));
+  await pc2.go('about:blank');
+  check('the step is shown', await until('step', () => a.js(`/Waiting for your PC/.test($('lockStatus').textContent)`), 45000));
+  check('a failed try says why', await until('why', () => a.js(`/PC not reachable/.test($('lockStatus').textContent)`), 25000));
+  check('game closed: search time and next try', await until('waiting', () => searching('/^Searching for \\d+ s, try \\d+\\nNext try in \\d+ s\\. Keeps/')), await a.js(`$('connInfo').textContent`));
+  await a.shot('phone-searching');
+  check('the next try keeps the last reason', await until('reason', () => searching('/try [2-9]\\nLast try: PC not reachable/'), 10000), await a.js(`$('connInfo').textContent`));
+  check('search texts in Portuguese', await a.js(`(() => { const was = ptOn; ptOn = true; trCache.clear(); const t = tr('Searching for 1 min 5 s, try 3\\nLast try: PC not reachable. Is the game open and the remote on?') + tr('Searching for 9 s, try 1\\nNext try in 8 s. Keeps trying while this page is open.') + tr('Searching for 9 s. Stops in 4 min 51 s.') + tr('Waiting for Allow. Stops in 9 s.') + tr(NO_RELAY); ptOn = was; trCache.clear(); return !/Searching|Last|Next|Stops|Waiting|reachable|internet\\. /.test(t) && t.includes('1 min 5 s'); })()`));
+  await pc2.go(PC + '/pc');
+  await until('asked again', () => a.js(`!$('unlockBox').classList.contains('hidden')`), 45000);
+  check('PC found: search text gone', await until('gone', () => a.js(`$('connInfo').textContent === ''`), 3000));
+  await a.js(`$('unlockBtn').click()`);
+  await online(a);
   const roomOf = () => pc2.js("JSON.parse(localStorage.superModLink).room");
   const oldRoom = await roomOf();
   await pc2.js(`document.querySelector('#remote-link-phones button').click()`);

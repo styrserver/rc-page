@@ -297,12 +297,14 @@
       <input id="pairName" type="text" autocomplete="off" maxlength="30" value="Phone">
       <button id="pairBtn" class="primary">Pair</button>
       <div id="pairMsg" class="status hidden" role="status"></div>
+      <div id="pairInfo" class="dim" style="white-space:pre-line;margin-top:6px"></div>
       <p class="dim" style="margin:10px 0 0">You pair once. It is kept in this browser only, so pair where you will use it (a home screen icon counts as its own browser).</p>
     </section>
 
     <section id="lockBox" class="hidden">
       <h2 id="lockTitle"></h2>
       <div id="lockStatus" class="status dim" role="status"></div>
+      <div id="connInfo" class="dim" style="white-space:pre-line;margin-top:6px"></div>
       <div id="unlockBox" class="hidden">
         <button id="unlockBtn" class="primary">Unlock</button>
         <div id="unlockMsg" class="status bad hidden" role="status"></div>
@@ -426,7 +428,7 @@
 const CMD_TIMEOUT_MS = 20000;
 const AUTO_SETUP = 'Auto-setup';
 
-const PAGE_VERSION = '2.9.0';
+const PAGE_VERSION = '2.10.0';
 const $ = (id) => document.getElementById(id);
 $('ver').textContent = 'SuperMods Remote v' + PAGE_VERSION;
 let streamAbort = null, running = false, connected = false;
@@ -825,7 +827,10 @@ const PT = {
   'Looking for the PC...': 'Procurando o PC...',
   'No answer yet. If the PC does not ask to allow this phone, check the code and press Pair again.': 'Ainda sem resposta. Se o PC não pedir para permitir este celular, confira o código e toque em Parear de novo.',
   'Pairing failed': 'Falha ao parear',
-  'no connection to the relay': 'sem conexão com o servidor de pareamento',
+  'no connection to the relay server. Check this phone\'s internet.': 'sem conexão com o servidor de pareamento. Confira a internet deste celular.',
+  'Waiting for your PC to answer...': 'Aguardando a resposta do seu PC...',
+  'PC found. Opening a direct connection...': 'PC encontrado. Abrindo uma conexão direta...',
+  'Last try': 'Última tentativa',
   'the relay closed the connection': 'o servidor de pareamento encerrou a conexão',
   'the code has 16 letters and digits': 'o código tem 16 letras e números',
   'no answer from the PC. Is the code still shown there?': 'sem resposta do PC. O código ainda aparece lá?',
@@ -858,6 +863,10 @@ const PT_RULES = [
   [/^(\d+) of (\d+) selected \(max (\d+)\)$/, '$1 de $2 selecionados (máx. $3)'],
   [/^(\d+) of (\d+) selected$/, '$1 de $2 selecionados'],
   [/^Limit is (\d+) selected; the rest were left off\.$/, 'O limite é $1; os demais ficaram desmarcados.'],
+  [/^Searching for (.+), try (\d+)$/, 'Procurando há $1, tentativa $2'],
+  [/^Next try in (.+)\. Keeps trying while this page is open\.$/, 'Próxima tentativa em $1. Continua tentando enquanto esta página estiver aberta.'],
+  [/^Searching for (.+)\. Stops in (.+)\.$/, 'Procurando há $1. Para em $2.'],
+  [/^Waiting for Allow\. Stops in (.+)\.$/, 'Aguardando Permitir. Para em $1.'],
   [/^(\d+) min left$/, 'faltam $1 min'],
   [/^Bought automatically in the last 24 hours: (\d+) of (\d+)$/, 'Compradas automaticamente nas últimas 24 horas: $1 de $2'],
   [/^This spends Beast Coins, a real-money currency, without asking each time: (\d+) per potion, up to your limit in 24 hours\.$/, 'Isto gasta Beast Coins, uma moeda de dinheiro real, sem perguntar a cada vez: $1 por poção, até o seu limite em 24 horas.'],
@@ -2662,6 +2671,7 @@ const RELAY_URL = 'wss://supermod-remote-relay.supermodsremote.workers.dev'; // 
 const K_LINK = 'rcPageLink'; // { id, room, pub }: this phone's id, the PC's room and the PC's public key
 const EC = { name: 'ECDSA', namedCurve: 'P-256' };
 const EC_SIGN = { name: 'ECDSA', hash: 'SHA-256' };
+const NO_RELAY = 'no connection to the relay server. Check this phone\'s internet.';
 const PAIR_WAIT_MS = 5 * 60 * 1000;
 const PAIR_SEEN_MS = 8000; // the PC confirms a right code at once; builds before 6.0.11 never do
 const enc = new TextEncoder();
@@ -2698,7 +2708,7 @@ function openRelay(room, onMessage, onClose) {
     const ws = new WebSocket(RELAY_URL + '/v1/' + room);
     const timer = setTimeout(() => ws.close(), 15000);
     ws.onopen = () => { clearTimeout(timer); resolve(ws); };
-    ws.onclose = () => { clearTimeout(timer); reject(new Error('no connection to the relay')); if (onClose) onClose(); };
+    ws.onclose = () => { clearTimeout(timer); reject(new Error(NO_RELAY)); if (onClose) onClose(); };
     ws.onmessage = (e) => { const m = parseJson(e.data, null); if (m) onMessage(m); };
   });
 }
@@ -2752,8 +2762,9 @@ function linkSend(data) {
   for (let i = 0; i < text.length; i += 16000) linkChannel.send((i + 16000 < text.length ? '+' : '.') + text.slice(i, i + 16000));
 }
 
+// onStep(text): how far this attempt got.
 // One connection attempt; resolves when the connection has ended. Throws an error with .permanent when pairing again is the only fix.
-async function linkConnect(link, ctrl) {
+async function linkConnect(link, ctrl, onStep) {
   const keys = await idb('readonly', (store) => store.get('phone'));
   if (!keys) { const e = new Error('this phone lost its key. Pair again.'); e.permanent = true; throw e; }
   const pcKey = await crypto.subtle.importKey('spki', fromB64(link.pub), EC, false, ['verify']);
@@ -2794,7 +2805,7 @@ async function linkConnect(link, ctrl) {
       ch.onclose = () => fail('the PC closed the connection');
       
       pc.onconnectionstatechange = () => { plog('link: ' + pc.connectionState); if (pc.connectionState === 'failed') fail('no direct connection. Try the same Wi-Fi as the PC.'); };
-      arm(15000, 'PC not reachable. Is the game open and the remote on?');
+      arm(20000, NO_RELAY);
       (async () => {
         await pc.setLocalDescription(await pc.createOffer());
         await new Promise((done) => {
@@ -2813,6 +2824,7 @@ async function linkConnect(link, ctrl) {
           if (!await crypto.subtle.verify(EC_SIGN, pcKey, fromB64(m.sig), enc.encode(m.k + '|' + link.room + '|' + m.body))) { plog('link: answer with a wrong signature ignored'); return; }
           plog('link: PC answered (' + m.k + ')');
           if (m.k === 'unknown') { fail('this phone was removed on the PC. Pair again.', true); return; }
+          onStep('PC found. Opening a direct connection...');
           arm(20000, 'no direct connection. Try the same Wi-Fi as the PC.');
           await pc.setRemoteDescription({ type: 'answer', sdp: body.sdp });
         });
@@ -2822,6 +2834,8 @@ async function linkConnect(link, ctrl) {
         const sig = toB64(await crypto.subtle.sign(EC_SIGN, keys.privateKey, enc.encode('offer|' + link.room + '|' + body)));
         ws.send(JSON.stringify({ k: 'offer', from: link.id, body, sig }));
         plog('link: relay reached, offer sent');
+        onStep('Waiting for your PC to answer...');
+        arm(15000, 'PC not reachable. Is the game open and the remote on?');
       })().catch(reject);
     });
   } finally {
@@ -3043,27 +3057,50 @@ function askPasskey(m) {
   if (autoUnlock && !enroll && !document.hidden) { autoUnlock = false; unlock(true); }
 }
 
+function duration(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return s + ' s';
+  return s < 3600 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';
+}
+
 async function linkLoop(gen) {
   const alive = () => running && gen === streamGen;
   let backoff = 1000;
+  let since = Date.now(), tries = 0, nextAt = 0, last = ''; // this search; nextAt: 0 while trying
+  // Not in the status box: a screen reader would read every second out loud.
+  const tick = () => {
+    if (!alive()) { clearInterval(ticker); return; }
+    const found = connected || !$('unlockBox').classList.contains('hidden');
+    $('connInfo').textContent = found ? '' : [
+      tries && 'Searching for ' + duration(Date.now() - since) + ', try ' + tries, // 0: the connection was just lost
+      nextAt ? 'Next try in ' + duration(nextAt - Date.now()) + '. Keeps trying while this page is open.' : last && 'Last try: ' + last
+    ].filter(Boolean).join('\n');
+  };
+  const ticker = setInterval(tick, 1000);
+  $('connInfo').textContent = '';
   while (alive()) {
     const link = linkOf();
-    if (!link) return;
+    if (!link) { clearInterval(ticker); return; }
+    tries++; nextAt = 0;
     const ctrl = new AbortController();
     streamAbort = ctrl;
     let reason = 'Reconnecting...';
     show($('conn'), 'Connecting to your PC...', 'dim');
-    try { await linkConnect(link, ctrl); } catch (e) {
+    if (tries > 1) tick();
+    try { await linkConnect(link, ctrl, (text) => { if (alive()) show($('conn'), text, 'dim'); }); } catch (e) {
       if (!alive()) return;
       if (e.permanent) { unpair(e.message[0].toUpperCase() + e.message.slice(1)); return; }
       reason = e.message[0].toUpperCase() + e.message.slice(1);
     }
     if (!alive()) return;
-    if (connected) backoff = 1000;
+    last = reason;
+    if (connected) { backoff = 1000; since = Date.now(); tries = 0; last = ''; }
     connected = false;
     synced = false;
     lock();
     show($('conn'), reason, 'bad');
+    nextAt = Date.now() + backoff;
+    tick();
     await new Promise((r) => setTimeout(r, backoff));
     backoff = Math.min(backoff * 2, 30000);
   }
@@ -3075,9 +3112,19 @@ $('pairBtn').addEventListener('click', async () => {
   if (pairTry) pairTry.abort();
   const mine = pairTry = new AbortController();
   show($('pairMsg'), 'Looking for the PC...', 'dim');
+  const since = Date.now();
+  let found = false;
+  const tick = () => {
+    if (mine.signal.aborted) return;
+    const passed = Date.now() - since;
+    $('pairInfo').textContent = (found ? 'Waiting for Allow.' : 'Searching for ' + duration(passed) + '.') + ' Stops in ' + duration(PAIR_WAIT_MS - passed) + '.';
+  };
+  const ticker = setInterval(tick, 1000);
+  tick();
   try {
     await pairWithCode($('pairCode').value, $('pairName').value.trim() || 'Phone', mine.signal, (seen) => {
-      btn.disabled = seen;
+      btn.disabled = found = seen;
+      tick();
       show($('pairMsg'), seen ? 'Press Allow on the PC.' : 'No answer yet. If the PC does not ask to allow this phone, check the code and press Pair again.', 'warn');
     });
     $('pairCode').value = '';
@@ -3085,7 +3132,10 @@ $('pairBtn').addEventListener('click', async () => {
     enterApp();
   } catch (e) {
     if (!mine.signal.aborted) show($('pairMsg'), 'Pairing failed: ' + e.message, 'bad');
-  } finally { if (pairTry === mine) { pairTry = null; btn.disabled = false; } }
+  } finally {
+    clearInterval(ticker);
+    if (pairTry === mine) { pairTry = null; btn.disabled = false; $('pairInfo').textContent = ''; }
+  }
 });
 // Dashes and capitals by themselves while typing at the end.
 $('pairCode').addEventListener('input', (e) => {
